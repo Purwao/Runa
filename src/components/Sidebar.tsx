@@ -8,16 +8,18 @@ import {
   Settings,
   Moon,
   Sun,
+  CalendarDays,
 } from 'lucide-react'
 import { useTheme } from '../hooks/useTheme'
 
 const links = [
   { to: '/', label: 'Home', icon: Home, end: true },
   { to: '/chat', label: 'Chat', icon: MessageCircle },
-  { to: '/tasks', label: 'Tasks', icon: CheckSquare },
-  { to: '/notes', label: 'Notes', icon: StickyNote },
+  { to: '/task', label: 'Tasks', icon: CheckSquare },
+  { to: '/note', label: 'Notes', icon: StickyNote },
   { to: '/journal', label: 'Journal', icon: BookOpen },
   { to: '/settings', label: 'Settings', icon: Settings },
+  { to: '/calendar', label: 'Calendar', icon: CalendarDays },
 ]
 
 export function Sidebar() {
