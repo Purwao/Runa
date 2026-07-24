@@ -1,462 +1,353 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useState } from "react";
-
-import {
-  getEvents,
-  addEvent,
-  deleteEvent,
-} from "../data/calendardata";
-
+import { useEffect, useState, useMemo } from "react";
+import type { CalendarEvent, NewCalendarEvent } from "../types/calendar";
 import { AddEventModal } from "../components/Calendar/AddEventModal";
 
-
-const pad = (n: number) =>
-  String(n).padStart(2, "0");
-
+const pad = (n: number) => String(n).padStart(2, "0");
 
 export function Calendar() {
-
-  const [events, setEvents] = useState(getEvents());
-
+  const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [showAddEvent, setShowAddEvent] = useState(false);
+  const [loading, setLoading] = useState(true);
+  
+  // Current view state
+  const [viewDate, setViewDate] = useState(new Date());
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
 
-
-  const today = new Date();
-
-  const year = today.getFullYear();
-
-  const month = today.getMonth();
-
-  const todayNum = today.getDate();
-
-
-  const monthLabel = today.toLocaleDateString(
-    "en-US",
-    {
-      month: "long",
-      year: "numeric",
+  // Load events from database
+  async function loadEvents() {
+    try {
+      setLoading(true);
+      const data = await window.RunaAPI.calendar.getEvents();
+      setEvents(data);
+    } catch (error) {
+      console.error("Failed to load events:", error);
+    } finally {
+      setLoading(false);
     }
-  );
+  }
 
+  useEffect(() => {
+    loadEvents();
+  }, []);
 
-  const weekdays = [
-    "Mon",
-    "Tue",
-    "Wed",
-    "Thu",
-    "Fri",
-    "Sat",
-    "Sun",
-  ];
+  // Navigation functions
+  const goToPrevMonth = () => {
+    setViewDate(new Date(viewDate.getFullYear(), viewDate.getMonth() - 1, 1));
+  };
 
+  const goToNextMonth = () => {
+    setViewDate(new Date(viewDate.getFullYear(), viewDate.getMonth() + 1, 1));
+  };
 
-  const totalDays =
-    new Date(year, month + 1, 0).getDate();
+  const goToToday = () => {
+    setViewDate(new Date());
+  };
 
+  // Get current month/year from viewDate
+  const year = viewDate.getFullYear();
+  const month = viewDate.getMonth();
+  const today = new Date();
+  const todayNum = today.getDate();
+  const todayMonth = today.getMonth();
+  const todayYear = today.getFullYear();
 
-  const leadingBlanks =
-    (new Date(year, month, 1).getDay() + 6) % 7;
+  const monthLabel = viewDate.toLocaleDateString("en-US", {
+    month: "long",
+    year: "numeric",
+  });
 
+  const weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-  const trailingBlanks =
-    (7 - ((leadingBlanks + totalDays) % 7)) % 7;
-
+  // Calculate calendar grid
+  const totalDays = new Date(year, month + 1, 0).getDate();
+  const leadingBlanks = (new Date(year, month, 1).getDay() + 6) % 7;
+  const trailingBlanks = (7 - ((leadingBlanks + totalDays) % 7)) % 7;
 
   const cells: (number | null)[] = [
     ...Array(leadingBlanks).fill(null),
-    ...Array.from(
-      { length: totalDays },
-      (_, i) => i + 1
-    ),
+    ...Array.from({ length: totalDays }, (_, i) => i + 1),
     ...Array(trailingBlanks).fill(null),
   ];
 
+  // Format date for comparison
+  function formatDate(day: number): string {
+    return `${year}-${pad(month + 1)}-${pad(day)}`;
+  }
 
+  // Check if a date is today
+  function isToday(day: number): boolean {
+    return day === todayNum && month === todayMonth && year === todayYear;
+  }
 
-  const eventsForDay = (day: number) => {
+  // ✅ FIX: Check if an event occurs on a specific date
+  function isEventOnDate(event: CalendarEvent, dateStr: string): boolean {
+    return dateStr >= event.start_date && dateStr <= event.end_date;
+  }
 
-    const dateStr =
-      `${year}-${pad(month + 1)}-${pad(day)}`;
+  // ✅ FIX: Get events for a specific day (including multi-day events)
+  function eventsForDay(day: number) {
+    const dateStr = formatDate(day);
+    return events.filter((e) => isEventOnDate(e, dateStr));
+  }
 
+  // Get events for the current month
+  const monthEvents = useMemo(() => {
+    const startDate = `${year}-${pad(month + 1)}-01`;
+    const endDate = `${year}-${pad(month + 1)}-${pad(totalDays)}`;
     return events.filter(
-      (e) => e.date === dateStr
+      (e) => e.start_date <= endDate && e.end_date >= startDate
     );
+  }, [events, year, month, totalDays]);
 
+  // Handle adding a new event
+  const handleAddEvent = async (eventData: NewCalendarEvent) => {
+    if (!window.RunaAPI?.calendar?.addEvent) {
+      console.error("Calendar API not available yet!");
+      return;
+    }
+
+    try {
+      const newEvent = await window.RunaAPI.calendar.addEvent(eventData);
+      setEvents((prev) => [...prev, newEvent]);
+      setShowAddEvent(false);
+    } catch (error) {
+      console.error("Failed to add event:", error);
+      throw error;
+    }
   };
 
+  // Handle deleting an event
+  const handleDeleteEvent = async (id: number) => {
+    try {
+      await window.RunaAPI.calendar.deleteEvent(id);
+      setEvents((prev) => prev.filter((item) => item.id !== id));
+    } catch (error) {
+      console.error("Failed to delete event:", error);
+    }
+  };
 
+  if (loading) {
+    return (
+      <div className="flex h-64 items-center justify-center">
+        <div className="text-muted">Loading calendar...</div>
+      </div>
+    );
+  }
 
   return (
-
     <div className="max-w-4xl">
-
-
-      {/* HEADER */}
-
+      {/* Header */}
       <div className="mb-6 flex items-center justify-between">
-
         <div>
-
           <h1 className="font-serif text-[26px] font-normal text-ink">
             {monthLabel}
           </h1>
-
-
           <p className="text-[14px] text-muted">
-            {events.length} events this month
+            {monthEvents.length} event{monthEvents.length !== 1 ? "s" : ""} this month
           </p>
-
         </div>
 
-
-
         <div className="flex items-center gap-2">
-
-
           <button
-            className="
-              rounded-lg
-              bg-accent
-              px-3 py-2
-              text-sm text-white
-              hover:opacity-90
-            "
-            onClick={() => {
-              setShowAddEvent(true);
-            }}
+            className="rounded-lg bg-accent px-3 py-2 text-sm text-white hover:opacity-90 transition-opacity"
+            onClick={() => setShowAddEvent(true)}
           >
             + Add Event
           </button>
 
-
-
           <button
-            className="
-              rounded-lg
-              border border-line
-              p-1.5
-              text-muted
-              hover:bg-surface-hover
-            "
+            className="rounded-lg border border-line p-1.5 text-muted hover:bg-surface-hover transition-colors"
+            onClick={goToPrevMonth}
           >
-            <ChevronLeft size={16}/>
+            <ChevronLeft size={16} />
           </button>
 
-
-
           <button
-            className="
-              rounded-lg
-              border border-line
-              p-1.5
-              text-muted
-              hover:bg-surface-hover
-            "
+            className="rounded-lg border border-line p-1.5 text-muted hover:bg-surface-hover transition-colors"
+            onClick={goToToday}
           >
-            <ChevronRight size={16}/>
+            <span className="text-xs px-1">Today</span>
           </button>
 
-
+          <button
+            className="rounded-lg border border-line p-1.5 text-muted hover:bg-surface-hover transition-colors"
+            onClick={goToNextMonth}
+          >
+            <ChevronRight size={16} />
+          </button>
         </div>
-
       </div>
 
-
-
-
-
+      {/* Main Content */}
       <div className="grid grid-cols-[1fr_260px] gap-5">
-
-
-
-        {/* CALENDAR */}
-
-        <div className="
-          rounded-xl
-          border border-line
-          bg-surface
-          p-4
-        ">
-
-
-          <div className="
-            mb-2
-            grid grid-cols-7
-            text-center
-            text-[12px]
-            text-muted
-          ">
-
-            {weekdays.map((d)=>(
-              <div key={d}>
-                {d}
-              </div>
+        {/* Calendar Grid */}
+        <div className="rounded-xl border border-line bg-surface p-4">
+          {/* Weekday Headers */}
+          <div className="mb-2 grid grid-cols-7 text-center text-[12px] font-medium text-muted">
+            {weekdays.map((d) => (
+              <div key={d}>{d}</div>
             ))}
-
           </div>
 
+          {/* Calendar Days */}
+          <div className="grid grid-cols-7 gap-1.5">
+            {cells.map((cell, i) => {
+              if (cell === null) return <div key={i} className="min-h-[74px]" />;
 
-
-
-          <div className="
-            grid grid-cols-7
-            gap-1.5
-          ">
-
-
-            {cells.map((cell,i)=>{
-
-
-              if(cell === null)
-                return <div key={i}/>
-
-
-
-              const isToday =
-                cell === todayNum;
-
-
-
-              const dayEvents =
-                eventsForDay(cell);
-
-
+              const dayEvents = eventsForDay(cell);
+              const isTodayDate = isToday(cell);
+              const dateStr = formatDate(cell);
 
               return (
-
                 <div
                   key={i}
                   className={`
-                    flex
-                    min-h-[74px]
-                    flex-col
-                    rounded-lg
-                    p-1.5
-                    text-[13px]
-
-                    ${
-                      isToday
-                      ? "bg-accent-soft"
-                      : "hover:bg-surface-hover"
-                    }
+                    flex min-h-[74px] flex-col rounded-lg p-1.5 text-[13px]
+                    cursor-pointer transition-colors
+                    ${isTodayDate ? "bg-accent-soft" : "hover:bg-surface-hover"}
+                    ${selectedDate === dateStr ? "ring-2 ring-accent ring-inset" : ""}
                   `}
+                  onClick={() => setSelectedDate(dateStr)}
                 >
+                  <div className="flex items-center justify-between">
+                    <span
+                      className={
+                        isTodayDate ? "font-semibold text-accent" : "text-ink"
+                      }
+                    >
+                      {cell}
+                    </span>
+                    {dayEvents.length > 0 && (
+                      <span className="text-[10px] text-muted">
+                        {dayEvents.length}
+                      </span>
+                    )}
+                  </div>
 
-
-                  <span
-                    className={
-                      isToday
-                      ? "font-medium text-accent"
-                      : "text-ink"
-                    }
-                  >
-                    {cell}
-                  </span>
-
-
-
-                  <div className="mt-1 flex flex-col gap-1">
-
-                    {dayEvents.map((e)=>(
-
-                      <span
+                  <div className="mt-1 flex flex-col gap-0.5">
+                    {dayEvents.slice(0, 3).map((e) => (
+                      <div
                         key={e.id}
                         className={`
-                          truncate
-                          rounded
-                          px-1
-                          py-0.5
-                          text-[11px]
-
-                          ${
-                            e.source === "runa"
-                            ? "bg-warm/20 text-warm"
-                            : "bg-accent-soft text-accent"
-                          }
+                          truncate rounded px-1 py-0.5 text-[10px] leading-relaxed
+                          ${e.source === "runa" 
+                            ? "bg-warm/20 text-warm" 
+                            : "bg-accent-soft text-accent"}
                         `}
+                        style={e.color ? { backgroundColor: `${e.color}20`, color: e.color } : {}}
+                        title={`${e.title}${e.end_date !== e.start_date ? ` (${e.start_date} - ${e.end_date})` : ''}`}
                       >
-
                         {e.title}
-
-                      </span>
-
+                        {e.end_date !== e.start_date && (
+                          <span className="text-[8px] opacity-60 ml-1">
+                            ↕
+                          </span>
+                        )}
+                      </div>
                     ))}
-
-
+                    {dayEvents.length > 3 && (
+                      <div className="text-[10px] text-muted text-center">
+                        +{dayEvents.length - 3} more
+                      </div>
+                    )}
                   </div>
-
-
                 </div>
-
               );
-
-
             })}
-
-
           </div>
-
-
         </div>
 
-
-
-
-
-
-
-        {/* UPCOMING */}
-
-
-        <div className="
-          rounded-xl
-          border border-line
-          bg-surface
-          p-4
-        ">
-
-
-          <p className="mb-3 text-[13px] text-muted">
-            Upcoming
-          </p>
-
-
-
-          <div className="flex flex-col gap-3">
-
-
-            {events
-              .slice()
-              .sort(
-                (a,b)=>
-                a.date.localeCompare(b.date)
-              )
-              .map((e)=>(
-
-
-              <div
-                key={e.id}
-                className="
-                  flex
-                  items-start
-                  justify-between
-                  gap-2.5
-                "
+        {/* Upcoming Events Sidebar */}
+        <div className="rounded-xl border border-line bg-surface p-4">
+          <div className="flex items-center justify-between mb-3">
+            <p className="text-[13px] text-muted">Upcoming</p>
+            {selectedDate && (
+              <button
+                className="text-[11px] text-accent hover:underline"
+                onClick={() => setSelectedDate(null)}
               >
+                Clear filter
+              </button>
+            )}
+          </div>
 
+          <div className="flex flex-col gap-3 max-h-[400px] overflow-y-auto">
+            {events
+              .filter((e) => {
+                if (!selectedDate) return true;
+                return isEventOnDate(e, selectedDate);
+              })
+              .slice()
+              .sort((a, b) => {
+                if (a.start_date !== b.start_date) {
+                  return a.start_date.localeCompare(b.start_date);
+                }
+                return 0;
+              })
+              .map((e) => (
+                <div
+                  key={e.id}
+                  className="group flex items-start justify-between gap-2.5 p-2 rounded-lg hover:bg-surface-hover transition-colors"
+                >
+                  <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                    <span
+                      className={`
+                        mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full
+                        ${e.source === "runa" ? "bg-warm" : "bg-accent"}
+                      `}
+                      style={e.color ? { backgroundColor: e.color } : {}}
+                    />
 
-                <div className="flex items-start gap-2.5">
-
-
-                  <span
-                    className={`
-                      mt-1.5
-                      h-1.5
-                      w-1.5
-                      rounded-full
-
-                      ${
-                        e.source === "runa"
-                        ? "bg-warm"
-                        : "bg-accent"
-                      }
-                    `}
-                  />
-
-
-
-                  <div>
-
-                    <p className="text-[14px] text-ink">
-                      {e.title}
-                    </p>
-
-
-                    <p className="text-[12px] text-muted">
-                      {e.date}
-                      {e.time ? ` · ${e.time}` : ""}
-                    </p>
-
-
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[14px] text-ink truncate">
+                        {e.title}
+                      </p>
+                      <div className="flex items-center gap-2 text-[11px] text-muted">
+                        <span>
+                          {new Date(e.start_date + "T00:00:00").toLocaleDateString(
+                            "en-US",
+                            { month: "short", day: "numeric" }
+                          )}
+                          {e.end_date !== e.start_date && 
+                            ` - ${new Date(e.end_date + "T00:00:00").toLocaleDateString(
+                              "en-US",
+                              { month: "short", day: "numeric" }
+                            )}`
+                          }
+                        </span>
+                      </div>
+                    </div>
                   </div>
 
-
+                  <button
+                    className="text-xs text-muted hover:text-red-400 transition-colors opacity-0 group-hover:opacity-100"
+                    onClick={() => handleDeleteEvent(e.id)}
+                  >
+                    Delete
+                  </button>
                 </div>
+              ))}
 
-
-
-
-                <button
-                  className="
-                    text-xs
-                    text-muted
-                    hover:text-red-400
-                  "
-                  onClick={()=>{
-
-                    deleteEvent(e.id);
-
-                    setEvents(getEvents());
-
-                  }}
-                >
-                  Delete
-                </button>
-
-
-
+            {events.filter(e => !selectedDate || isEventOnDate(e, selectedDate)).length === 0 && (
+              <div className="text-center text-muted text-sm py-8">
+                {selectedDate ? (
+                  <>No events on this day</>
+                ) : (
+                  <>No upcoming events</>
+                )}
               </div>
-
-
-            ))}
-
-
+            )}
           </div>
-
-
         </div>
-
-
       </div>
 
-
-
-
-
-
-      {/* MODAL */}
-
-
+      {/* Add Event Modal */}
       <AddEventModal
-
         open={showAddEvent}
-
-        onClose={()=>{
-          setShowAddEvent(false);
-        }}
-
-
-        onAdd={(event)=>{
-
-
-          const newEvent =
-            addEvent(event);
-
-
-
-          setEvents([
-            ...events,
-            newEvent,
-          ]);
-
-        }}
-
-
+        onClose={() => setShowAddEvent(false)}
+        onAdd={handleAddEvent}
       />
-
-
-
     </div>
-
   );
 }

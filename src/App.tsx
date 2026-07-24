@@ -14,11 +14,11 @@ export default function App() {
         <Route element={<AppLayout />}>
           <Route path="/" element={<Home />} />
           <Route path="/calendar" element={<Calendar />} />
-          <Route path="/chat" element={<Chat />} />
+          {/* <Route path="/chat" element={<Chat />} />
           <Route path="/task" element={<Task />} />
           <Route path="/note" element={<Note />} />
-          {/* <Route path="/journal" element={<Journal />} /> */}
-          {/* <Route path="/settings" element={<Settings />} /> */}
+          <Route path="/journal" element={<Journal />} />
+          <Route path="/settings" element={<Settings />} /> */}
         </Route>
       </Routes>
     </HashRouter>

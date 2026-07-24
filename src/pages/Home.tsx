@@ -1,3 +1,5 @@
+import { useEffect } from "react"
+import {useRunaAPI} from "../hooks/useRunaAPI"
 function greeting() {
   const hour = new Date().getHours()
   if (hour < 12) return 'Good morning'
@@ -6,6 +8,11 @@ function greeting() {
 }
 
 export function Home() {
+  
+  useEffect(() => {
+    useRunaAPI();
+  }, []);
+
   return (
     <div className="max-w-2xl">
       <h1 className="mb-1 font-serif text-[26px] font-normal text-ink">{greeting()}</h1>
