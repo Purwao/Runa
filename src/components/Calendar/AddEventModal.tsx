@@ -8,6 +8,16 @@ interface AddEventModalProps {
   onAdd: (event: NewCalendarEvent) => Promise<void>;
 }
 
+// These inputs are intentionally always a white/light field (bg-white),
+// regardless of the app's dark mode. Pinning colorScheme to "light" stops
+// the browser from applying dark-mode native control styling (which is
+// what makes typed text/date-picker icons render light-on-white and
+// become unreadable), and the text/placeholder colors below are fixed
+// values instead of theme tokens so they can't flip with dark mode either.
+const lightFieldClass =
+  "w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder:text-gray-400 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20 transition-all duration-150";
+const lightFieldStyle: React.CSSProperties = { colorScheme: "light" };
+
 export function AddEventModal({ open, onClose, onAdd }: AddEventModalProps) {
   const [formData, setFormData] = useState<Partial<NewCalendarEvent>>({
     title: "",
@@ -160,7 +170,7 @@ export function AddEventModal({ open, onClose, onAdd }: AddEventModalProps) {
     >
       <div 
         className={`
-          w-full max-w-md rounded-xl border border-line bg-surface p-6 shadow-xl
+          w-full max-w-lg rounded-xl border border-line bg-surface p-6 shadow-xl
           transition-all duration-200 ease-out
           ${isClosing 
             ? 'scale-95 opacity-0 translate-y-2' 
@@ -196,7 +206,8 @@ export function AddEventModal({ open, onClose, onAdd }: AddEventModalProps) {
               onChange={(e) =>
                 setFormData((prev) => ({ ...prev, title: e.target.value }))
               }
-              className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink placeholder:text-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20 transition-all duration-150"
+              className={lightFieldClass}
+              style={lightFieldStyle}
               placeholder="Event title"
               required
               autoFocus
@@ -214,7 +225,8 @@ export function AddEventModal({ open, onClose, onAdd }: AddEventModalProps) {
               onChange={(e) =>
                 setFormData((prev) => ({ ...prev, description: e.target.value }))
               }
-              className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink placeholder:text-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20 transition-all duration-150 resize-none"
+              className={`${lightFieldClass} resize-none`}
+              style={lightFieldStyle}
               placeholder="Add details..."
               rows={2}
               disabled={submitting}
@@ -242,7 +254,8 @@ export function AddEventModal({ open, onClose, onAdd }: AddEventModalProps) {
                         : prev.end_date
                     }))
                   }
-                  className="flex-1 rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20 transition-all duration-150"
+                  className={`flex-1 ${lightFieldClass}`}
+                  style={lightFieldStyle}
                   required
                   disabled={submitting}
                 />
@@ -269,7 +282,8 @@ export function AddEventModal({ open, onClose, onAdd }: AddEventModalProps) {
                   onChange={(e) =>
                     setFormData((prev) => ({ ...prev, end_date: e.target.value }))
                   }
-                  className="flex-1 rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20 transition-all duration-150"
+                  className={`flex-1 ${lightFieldClass}`}
+                  style={lightFieldStyle}
                   required
                   min={formData.start_date}
                   disabled={submitting}

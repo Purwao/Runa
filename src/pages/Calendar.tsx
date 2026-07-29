@@ -9,7 +9,7 @@ export function Calendar() {
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [showAddEvent, setShowAddEvent] = useState(false);
   const [loading, setLoading] = useState(true);
-  
+
   // Current view state
   const [viewDate, setViewDate] = useState(new Date());
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
@@ -96,7 +96,7 @@ export function Calendar() {
     const startDate = `${year}-${pad(month + 1)}-01`;
     const endDate = `${year}-${pad(month + 1)}-${pad(totalDays)}`;
     return events.filter(
-      (e) => e.start_date <= endDate && e.end_date >= startDate
+      (e) => e.start_date <= endDate && e.end_date >= startDate,
     );
   }, [events, year, month, totalDays]);
 
@@ -136,7 +136,7 @@ export function Calendar() {
   }
 
   return (
-    <div className="max-w-4xl">
+    <div className="max-w-6xl">
       {/* Header */}
       <div className="mb-6 flex items-center justify-between">
         <div>
@@ -144,7 +144,8 @@ export function Calendar() {
             {monthLabel}
           </h1>
           <p className="text-[14px] text-muted">
-            {monthEvents.length} event{monthEvents.length !== 1 ? "s" : ""} this month
+            {monthEvents.length} event{monthEvents.length !== 1 ? "s" : ""} this
+            month
           </p>
         </div>
 
@@ -193,7 +194,8 @@ export function Calendar() {
           {/* Calendar Days */}
           <div className="grid grid-cols-7 gap-1.5">
             {cells.map((cell, i) => {
-              if (cell === null) return <div key={i} className="min-h-[74px]" />;
+              if (cell === null)
+                return <div key={i} className="min-h-[74px]" />;
 
               const dayEvents = eventsForDay(cell);
               const isTodayDate = isToday(cell);
@@ -231,18 +233,25 @@ export function Calendar() {
                         key={e.id}
                         className={`
                           truncate rounded px-1 py-0.5 text-[10px] leading-relaxed
-                          ${e.source === "runa" 
-                            ? "bg-warm/20 text-warm" 
-                            : "bg-accent-soft text-accent"}
+                          ${
+                            e.source === "runa"
+                              ? "bg-warm/20 text-warm"
+                              : "bg-accent-soft text-accent"
+                          }
                         `}
-                        style={e.color ? { backgroundColor: `${e.color}20`, color: e.color } : {}}
-                        title={`${e.title}${e.end_date !== e.start_date ? ` (${e.start_date} - ${e.end_date})` : ''}`}
+                        style={
+                          e.color
+                            ? {
+                                backgroundColor: `${e.color}20`,
+                                color: e.color,
+                              }
+                            : {}
+                        }
+                        title={`${e.title}${e.end_date !== e.start_date ? ` (${e.start_date} - ${e.end_date})` : ""}`}
                       >
                         {e.title}
                         {e.end_date !== e.start_date && (
-                          <span className="text-[8px] opacity-60 ml-1">
-                            ↕
-                          </span>
+                          <span className="text-[8px] opacity-60 ml-1">↕</span>
                         )}
                       </div>
                     ))}
@@ -259,7 +268,7 @@ export function Calendar() {
         </div>
 
         {/* Upcoming Events Sidebar */}
-        <div className="rounded-xl border border-line bg-surface p-4">
+        <div className="rounded-xl border border-line bg-surface p-4 min-w-xs">
           <div className="flex items-center justify-between mb-3">
             <p className="text-[13px] text-muted">Upcoming</p>
             {selectedDate && (
@@ -272,7 +281,7 @@ export function Calendar() {
             )}
           </div>
 
-          <div className="flex flex-col gap-3 max-h-[400px] overflow-y-auto">
+          <div className=" flex flex-col gap-3 max-h-[400px] overflow-y-auto custom-scrollbar">
             {events
               .filter((e) => {
                 if (!selectedDate) return true;
@@ -288,9 +297,9 @@ export function Calendar() {
               .map((e) => (
                 <div
                   key={e.id}
-                  className="group flex items-start justify-between gap-2.5 p-2 rounded-lg hover:bg-surface-hover transition-colors"
+                  className="group flex flex-col items-start justify-between gap-2.5 p-2 rounded-lg hover:bg-surface-hover transition-colors"
                 >
-                  <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                  <div className="flex items-center gap-2.5 min-w-0 w-full flex-1">
                     <span
                       className={`
                         mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full
@@ -298,38 +307,47 @@ export function Calendar() {
                       `}
                       style={e.color ? { backgroundColor: e.color } : {}}
                     />
-
-                    <div className="min-w-0 flex-1">
-                      <p className="text-[14px] text-ink truncate">
+                    <div className="flex items-center justify-between w-full gap-4">
+                      <p className="flex-1 min-w-0 truncate text-[14px] text-ink">
                         {e.title}
                       </p>
-                      <div className="flex items-center gap-2 text-[11px] text-muted">
-                        <span>
-                          {new Date(e.start_date + "T00:00:00").toLocaleDateString(
-                            "en-US",
-                            { month: "short", day: "numeric" }
-                          )}
-                          {e.end_date !== e.start_date && 
-                            ` - ${new Date(e.end_date + "T00:00:00").toLocaleDateString(
-                              "en-US",
-                              { month: "short", day: "numeric" }
-                            )}`
-                          }
-                        </span>
-                      </div>
+
+                      <p className="shrink-0 text-[12px] text-muted whitespace-nowrap">
+                        {new Date(
+                          e.start_date + "T00:00:00",
+                        ).toLocaleDateString("en-US", {
+                          month: "short",
+                          day: "numeric",
+                        })}
+                        {e.end_date !== e.start_date &&
+                          ` - ${new Date(
+                            e.end_date + "T00:00:00",
+                          ).toLocaleDateString("en-US", {
+                            month: "short",
+                            day: "numeric",
+                          })}`}
+                      </p>
                     </div>
                   </div>
-
-                  <button
-                    className="text-xs text-muted hover:text-red-400 transition-colors opacity-0 group-hover:opacity-100"
-                    onClick={() => handleDeleteEvent(e.id)}
-                  >
-                    Delete
-                  </button>
+                  <div className="flex justify-between w-full">
+                    <div>
+                      <p className="flex-1 min-w-0 truncate text-[12px] text-ink">
+                        {e.description}
+                      </p>
+                    </div>
+                    <button
+                      className="text-xs text-muted hover:text-red-400 transition-colors opacity-80 group-hover:opacity-100"
+                      onClick={() => handleDeleteEvent(e.id)}
+                    >
+                      Delete
+                    </button>
+                  </div>
                 </div>
               ))}
 
-            {events.filter(e => !selectedDate || isEventOnDate(e, selectedDate)).length === 0 && (
+            {events.filter(
+              (e) => !selectedDate || isEventOnDate(e, selectedDate),
+            ).length === 0 && (
               <div className="text-center text-muted text-sm py-8">
                 {selectedDate ? (
                   <>No events on this day</>
