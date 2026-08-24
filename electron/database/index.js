@@ -63,6 +63,73 @@ class DatabaseService {
       )
     `);
 
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS journals (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        title TEXT NOT NULL,
+        description TEXT,
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+      )
+
+    `);
+
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS notes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        journal_id INTEGER NOT NULL,
+        title TEXT NOT NULL,
+        content TEXT DEFAULT '',
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+
+        FOREIGN KEY (journal_id)
+          REFERENCES journals(id)
+          ON DELETE CASCADE
+      )
+    `);
+
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS checklists (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        note_id INTEGER NOT NULL UNIQUE,
+        title TEXT NOT NULL DEFAULT 'Checklist',
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+
+        FOREIGN KEY (note_id)
+          REFERENCES notes(id)
+          ON DELETE CASCADE
+      )
+    `);
+
+     this.db.exec(`
+      CREATE TABLE IF NOT EXISTS checklist_items (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        checklist_id INTEGER NOT NULL,
+        text TEXT NOT NULL DEFAULT '',
+        completed INTEGER NOT NULL DEFAULT 0,
+        position INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+
+        FOREIGN KEY (checklist_id)
+          REFERENCES checklists(id)
+          ON DELETE CASCADE
+      )
+    `);
+
+    
+    this.db.exec(`
+      CREATE INDEX IF NOT EXISTS idx_notes_journal_id
+      ON notes(journal_id)
+    `);
+
+    this.db.exec(`
+      CREATE INDEX IF NOT EXISTS idx_checklist_items_checklist_id
+      ON checklist_items(checklist_id)
+    `);
+
     console.log('✅ Tables created/verified');
   }
 

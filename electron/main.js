@@ -2,6 +2,7 @@ import { BrowserWindow, app} from "electron";
 import path from "path";
 import { fileURLToPath } from "url";
 import { registerCalendarHandlers } from "./ipc/calendar.js";
+import { registerJournalHandlers } from "./ipc/journal.js";
 import databaseService from "./database/index.js";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -12,8 +13,8 @@ function createWindow() {
     width: 1200,
     height: 800,
 
-    minWidth: 900,
-    minHeight: 600,
+    minWidth: 1200,
+    minHeight: 900,
 
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
@@ -33,6 +34,7 @@ app.whenReady().then(() => {
     databaseService.initialize();
     databaseService.migrate();
     registerCalendarHandlers();
+    registerJournalHandlers();
     createWindow();
 }
 );
