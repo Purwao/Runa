@@ -16,8 +16,8 @@ export default function App() {
           <Route path="/" element={<Home />} />
           <Route path="/calendar" element={<Calendar />} />
           <Route path="/journal" element={<Journal />} />
-          {/* <Route path="/chat" element={<Chat />} />
-          <Route path="/settings" element={<Settings />} /> */}
+          <Route path="/chat" element={<Chat />} />
+          {/* <Route path="/settings" element={<Settings />} /> */}
         </Route>
       </Routes>
     </HashRouter>
