@@ -1,11 +1,11 @@
-import Database from 'better-sqlite3';
-import path from 'path';
-import { app } from 'electron';
-import fs from 'fs';
+import Database from "better-sqlite3";
+import path from "path";
+import { app } from "electron";
+import fs from "fs";
 
 class DatabaseService {
   constructor() {
-    this.dbPath = path.join(app.getPath('userData'), 'runa.db');
+    this.dbPath = path.join(app.getPath("userData"), "runa.db");
     this.db = null;
   }
 
@@ -18,13 +18,13 @@ class DatabaseService {
 
     // Connect to database
     this.db = new Database(this.dbPath);
-    
+
     // Enable foreign keys
-    this.db.pragma('foreign_keys = ON');
-    
+    this.db.pragma("foreign_keys = ON");
+
     // Create tables
     this.createTables();
-    
+
     console.log(`✅ Database initialized at: ${this.dbPath}`);
     return this.db;
   }
@@ -103,7 +103,7 @@ class DatabaseService {
       )
     `);
 
-     this.db.exec(`
+    this.db.exec(`
       CREATE TABLE IF NOT EXISTS checklist_items (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         checklist_id INTEGER NOT NULL,
@@ -119,7 +119,6 @@ class DatabaseService {
       )
     `);
 
-    
     this.db.exec(`
       CREATE INDEX IF NOT EXISTS idx_notes_journal_id
       ON notes(journal_id)
@@ -130,7 +129,41 @@ class DatabaseService {
       ON checklist_items(checklist_id)
     `);
 
-    console.log('✅ Tables created/verified');
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS chats (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        title TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+    `);
+
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        chat_id INTEGER NOT NULL,
+        role TEXT NOT NULL,
+        text TEXT NOT NULL,
+        expression TEXT,
+        created_at TEXT NOT NULL,
+
+        FOREIGN KEY (chat_id)
+        REFERENCES chats(id)
+        ON DELETE CASCADE
+      );
+    `);
+
+    this.db.exec(`
+      CREATE INDEX IF NOT EXISTS idx_messages_chat_id
+      ON messages(chat_id);
+    `);
+
+    this.db.exec(`
+      CREATE INDEX IF NOT EXISTS idx_chats_created_at
+      ON chats(created_at);
+    `);
+
+    console.log("✅ Tables created/verified");
   }
 
   // Utility methods
@@ -144,14 +177,14 @@ class DatabaseService {
   close() {
     if (this.db) {
       this.db.close();
-      console.log('✅ Database closed');
+      console.log("✅ Database closed");
     }
   }
 
   // Run migrations if needed
   migrate() {
     // Add future migrations here
-    console.log('✅ Migrations complete');
+    console.log("✅ Migrations complete");
   }
 }
 

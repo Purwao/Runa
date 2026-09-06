@@ -1,10 +1,10 @@
-import { contextBridge,ipcRenderer } from "electron";
+import { contextBridge, ipcRenderer } from "electron";
 
 contextBridge.exposeInMainWorld(
   "RunaAPI",
   {
-    tes: ()=> {
-        console.log("can")
+    tes: () => {
+      console.log("can");
     },
 
     calendar: {
@@ -144,6 +144,68 @@ contextBridge.exposeInMainWorld(
         ipcRenderer.invoke(
           "journal:delete-checklist-item",
           id
+        ),
+    },
+    chats: {
+      getAll: () =>
+        ipcRenderer.invoke(
+          "chats:getAll"
+        ),
+
+      getById: (id) =>
+        ipcRenderer.invoke(
+          "chats:getById",
+          id
+        ),
+
+      create: (chatData) =>
+        ipcRenderer.invoke(
+          "chats:create",
+          chatData
+        ),
+
+      update: (id, title) =>
+        ipcRenderer.invoke(
+          "chats:update",
+          { id, title }
+        ),
+
+      delete: (id) =>
+        ipcRenderer.invoke(
+          "chats:delete",
+          id
+        ),
+    },
+
+    messages: {
+      getByChatId: (chatId) =>
+        ipcRenderer.invoke(
+          "messages:getByChatId",
+          chatId
+        ),
+
+      getById: (id) =>
+        ipcRenderer.invoke(
+          "messages:getById",
+          id
+        ),
+
+      create: (messageData) =>
+        ipcRenderer.invoke(
+          "messages:create",
+          messageData
+        ),
+
+      updateExpression: (id, expression) =>
+        ipcRenderer.invoke(
+          "messages:updateExpression",
+          { id, expression }
+        ),
+
+      deleteByChatId: (chatId) =>
+        ipcRenderer.invoke(
+          "messages:deleteByChatId",
+          chatId
         ),
     },
   }

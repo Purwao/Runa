@@ -3,6 +3,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { registerCalendarHandlers } from "./ipc/calendar.js";
 import { registerJournalHandlers } from "./ipc/journal.js";
+import { registerChatHandlers } from "./ipc/chat.js";
 import databaseService from "./database/index.js";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -35,6 +36,7 @@ app.whenReady().then(() => {
     databaseService.migrate();
     registerCalendarHandlers();
     registerJournalHandlers();
+    registerChatHandlers();
     createWindow();
 }
 );

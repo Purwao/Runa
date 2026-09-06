@@ -5,7 +5,7 @@ export interface CalendarEvent {
   start_date: string;  // ISO format: "2026-07-24"
   end_date: string;    // ISO format: "2026-07-24"
   color?: string;
-  source?: 'runa' | 'external';
+  source?: 'runa' | 'user';
   created_at?: string;
   updated_at?: string;
 }
