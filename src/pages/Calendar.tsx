@@ -19,6 +19,7 @@ export function Calendar() {
     try {
       setLoading(true);
       const data = await window.RunaAPI.calendar.getEvents();
+      console.log(data);
       setEvents(data);
     } catch (error) {
       console.error("Failed to load events:", error);

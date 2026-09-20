@@ -1,4 +1,4 @@
-// hooks/useRunaAPI.ts
+
 // First, define the complete API interface
 interface RunaAPI {
   tes: () => void;
@@ -25,6 +25,10 @@ interface RunaAPI {
       updateChecklistItem: (id: number, item: unknown) => Promise<unknown | null>;
       deleteChecklistItem: (id: number) => Promise<{ success: boolean }>;
     };
+    chat:{
+
+    }
+
 }
 
 export function useRunaAPI() {
