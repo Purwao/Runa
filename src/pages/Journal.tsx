@@ -425,7 +425,7 @@ function NoteEditor({
   return (
     <>
       <div className="flex items-start justify-between border-b border-line p-5">
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 ">
           <p className="mb-2 text-[11px] text-muted">{journal?.title}</p>
           <div className="relative">
             <input
@@ -459,7 +459,7 @@ function NoteEditor({
             onChange={(e) => setLocalContent(e.target.value)}
             onBlur={handleContentBlur}
             placeholder="Start writing..."
-            className="min-h-[160px] w-full resize-none bg-transparent text-[14px] leading-7 text-ink outline-none placeholder:text-muted/40"
+            className="min-h-[160px] w-full resize-none bg-transparent text-[14px] custom-scrollbar leading-7 text-ink outline-none placeholder:text-muted/40"
           />
           {!localContent && (
             <div className="pointer-events-none absolute inset-0 flex items-start justify-start text-muted/40 text-[14px] leading-7">
@@ -501,8 +501,8 @@ function JournalList({
   onSelect: (id: number) => void;
   onDeleteJournal: (id: number) => void; // New prop
 }) {
-  return (
-    <div className="rounded-xl border border-line bg-surface p-3">
+  return ( 
+    <div className="rounded-xl border border-line bg-surface p-3 ">
       <div className="mb-3 flex items-center justify-between px-2">
         <p className="text-[12px] font-medium uppercase tracking-wide text-muted">
           Journals
