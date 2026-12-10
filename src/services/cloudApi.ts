@@ -25,6 +25,43 @@ export function readCloudSession(): CloudSession | null {
   }
 }
 
+export async function restoreCloudSessionFromAuthCallback(): Promise<CloudSession | null> {
+  const params = new URLSearchParams(window.location.hash.replace(/^#/, ""))
+  const authError = params.get("error_description") || params.get("error")
+  if (authError) {
+    window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`)
+    throw new Error(authError)
+  }
+
+  const accessToken = params.get("access_token")
+  const refreshToken = params.get("refresh_token")
+  if (!accessToken && !refreshToken) return null
+  if (!accessToken || !refreshToken) {
+    window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`)
+    throw new Error("The confirmation link is incomplete. Request a new confirmation email and try again.")
+  }
+
+  const userResponse = await fetch(`${cloudUrl}/auth/v1/user`, {
+    headers: { apikey: publicKey!, Authorization: `Bearer ${accessToken}` },
+  })
+  const user = await userResponse.json().catch(() => ({}))
+  if (!userResponse.ok) {
+    window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`)
+    throw new Error(user.message || "Email confirmation succeeded, but Runa could not start your session. Sign in with your email and password.")
+  }
+
+  const expiresIn = Number(params.get("expires_in")) || 3600
+  const session: CloudSession = {
+    access_token: accessToken,
+    refresh_token: refreshToken,
+    expires_at: Math.floor(Date.now() / 1000) + expiresIn,
+    user,
+  }
+  saveSession(session)
+  window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`)
+  return session
+}
+
 async function authRequest(path: string, body: object) {
   const response = await fetch(`${cloudUrl}/auth/v1/${path}`, {
     method: "POST",

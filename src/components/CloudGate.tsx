@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react"
 import { Cloud, LogOut } from "lucide-react"
 import App from "../App"
-import { cloudConfigured, installCloudAPI, readCloudSession, signIn, signOut, signUp } from "../services/cloudApi"
+import { cloudConfigured, installCloudAPI, readCloudSession, restoreCloudSessionFromAuthCallback, signIn, signOut, signUp } from "../services/cloudApi"
 
 export function CloudGate({ children }: { children?: ReactNode }) {
   const [desktop] = useState(() => Boolean(window.RunaAPI))
@@ -23,13 +23,30 @@ export function CloudGate({ children }: { children?: ReactNode }) {
   const [importMessage, setImportMessage] = useState("")
 
   useEffect(() => {
+    let active = true
     if (localDesktop) {
       setChecking(false)
-      return
+      return () => { active = false }
     }
-    if (session) installCloudAPI(session)
-    setChecking(false)
-  }, [localDesktop, session])
+
+    const initializeSession = async () => {
+      try {
+        const callbackSession = await restoreCloudSessionFromAuthCallback()
+        const current = callbackSession ?? readCloudSession()
+        if (current && active) {
+          installCloudAPI(current)
+          setSession(current)
+        }
+      } catch (cause) {
+        if (active) setError(cause instanceof Error ? cause.message : "Email confirmation could not finish. Please sign in again.")
+      } finally {
+        if (active) setChecking(false)
+      }
+    }
+
+    void initializeSession()
+    return () => { active = false }
+  }, [localDesktop])
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
