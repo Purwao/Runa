@@ -1,37 +1,36 @@
 import { useState, useEffect, useRef } from "react";
 import { X } from "lucide-react";
-import type { NewCalendarEvent } from "../../types/calendar";
+import type { CalendarEvent, NewCalendarEvent } from "../../types/calendar";
+import { CALENDAR_COLORS, DEFAULT_CALENDAR_COLOR } from "../../types/calendarColors";
 
 interface AddEventModalProps {
   open: boolean;
   onClose: () => void;
   onAdd: (event: NewCalendarEvent) => Promise<void>;
+  initialEvent?: CalendarEvent | null;
+  onUpdate?: (id: number, event: NewCalendarEvent) => Promise<void>;
 }
 
-// These inputs are intentionally always a white/light field (bg-white),
-// regardless of the app's dark mode. Pinning colorScheme to "light" stops
-// the browser from applying dark-mode native control styling (which is
-// what makes typed text/date-picker icons render light-on-white and
-// become unreadable), and the text/placeholder colors below are fixed
-// values instead of theme tokens so they can't flip with dark mode either.
 const lightFieldClass =
-  "w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder:text-gray-400 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20 transition-all duration-150";
-const lightFieldStyle: React.CSSProperties = { colorScheme: "light" };
+  "w-full rounded-md border border-line bg-surface-hover px-3 py-2 text-[13px] text-ink placeholder:text-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent transition-colors duration-150";
+const lightFieldStyle: React.CSSProperties = {};
 
-export function AddEventModal({ open, onClose, onAdd }: AddEventModalProps) {
+export function AddEventModal({ open, onClose, onAdd, initialEvent = null, onUpdate }: AddEventModalProps) {
   const [formData, setFormData] = useState<Partial<NewCalendarEvent>>({
     title: "",
     description: "",
     start_date: new Date().toISOString().split("T")[0],
     end_date: new Date().toISOString().split("T")[0],
-    color: "#4CAF50",
+    start_time: "",
+    end_time: "",
+    color: DEFAULT_CALENDAR_COLOR,
   });
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isClosing, setIsClosing] = useState(false);
   const [isVisible, setIsVisible] = useState(false);
 
-  const closeTimeoutRef = useRef<NodeJS.Timeout>();
+  const closeTimeoutRef = useRef<NodeJS.Timeout | undefined>(undefined);
 
   // Handle animation states
   useEffect(() => {
@@ -40,12 +39,9 @@ export function AddEventModal({ open, onClose, onAdd }: AddEventModalProps) {
       setIsClosing(false);
       // Reset form when opening
       const today = new Date().toISOString().split("T")[0];
-      setFormData({
-        title: "",
-        description: "",
-        start_date: today,
-        end_date: today,
-        color: "#4CAF50",
+      setFormData(initialEvent ? { ...initialEvent } : {
+        title: "", description: "", start_date: today, end_date: today,
+        start_time: "", end_time: "", color: DEFAULT_CALENDAR_COLOR,
       });
       setError(null);
       document.body.style.overflow = 'hidden';
@@ -62,7 +58,7 @@ export function AddEventModal({ open, onClose, onAdd }: AddEventModalProps) {
       clearTimeout(closeTimeoutRef.current);
       document.body.style.overflow = 'unset';
     };
-  }, [open]);
+  }, [open, initialEvent]);
 
   // Handle escape key
   useEffect(() => {
@@ -117,16 +113,25 @@ export function AddEventModal({ open, onClose, onAdd }: AddEventModalProps) {
       return;
     }
 
+    if (formData.start_date === formData.end_date && formData.start_time && formData.end_time && formData.end_time < formData.start_time) {
+      setError("End time must be after start time");
+      return;
+    }
+
     try {
       setSubmitting(true);
-      await onAdd({
+      const eventData: NewCalendarEvent = {
         title: formData.title.trim(),
         description: formData.description?.trim() || "",
         start_date: formData.start_date,
         end_date: formData.end_date,
-        color: formData.color || "#4CAF50",
+        start_time: formData.start_time || null,
+        end_time: formData.end_time || null,
+        color: formData.color || DEFAULT_CALENDAR_COLOR,
         source: "runa",
-      });
+      };
+      if (initialEvent && onUpdate) await onUpdate(initialEvent.id, eventData);
+      else await onAdd(eventData);
       
       handleClose();
     } catch (err) {
@@ -149,46 +154,39 @@ export function AddEventModal({ open, onClose, onAdd }: AddEventModalProps) {
     }));
   };
 
-  const colors = [
-    "#4CAF50", "#2196F3", "#FF9800", "#F44336", 
-    "#9C27B0", "#00BCD4", "#FF5722", "#8BC34A"
-  ];
-
   return (
     <div 
       className={`
         fixed inset-0 z-[9999] flex items-center justify-center
-        transition-all duration-200 ease-out
+        transition-opacity duration-150 ease-out
         ${isClosing ? 'opacity-0' : 'opacity-100'}
       `}
       style={{ 
-        backgroundColor: 'rgba(0, 0, 0, 0.4)',
-        backdropFilter: 'blur(4px)',
-        WebkitBackdropFilter: 'blur(4px)'
+        backgroundColor: 'color-mix(in srgb, var(--ink) 50%, transparent)'
       }}
       onClick={handleBackdropClick}
     >
       <div 
         className={`
-          w-full max-w-lg rounded-xl border border-line bg-surface p-6 shadow-xl
-          transition-all duration-200 ease-out
+          w-full max-w-lg rounded-lg border border-border-strong bg-surface p-5
+          transition-opacity duration-150 ease-out
           ${isClosing 
-            ? 'scale-95 opacity-0 translate-y-2' 
-            : 'scale-100 opacity-100 translate-y-0'
+            ? 'opacity-0'
+            : 'opacity-100'
           }
         `}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
         <div className="mb-5 flex items-center justify-between">
-          <h2 className="font-serif text-[22px] text-ink animate-in fade-in slide-in-from-left-2 duration-200">
-            Add Event
+          <h2 className="text-[18px] font-medium tracking-[-0.02em] text-ink animate-in fade-in duration-150">
+            {initialEvent ? "Edit event" : "Add event"}
           </h2>
           <button
             type="button"
             onClick={handleClose}
             disabled={submitting}
-            className="rounded-lg p-1 text-muted hover:bg-surface-hover hover:text-ink transition-all duration-150 hover:scale-110 disabled:opacity-50"
+            className="rounded-md p-1.5 text-muted hover:bg-surface-hover hover:text-ink transition-colors duration-150 disabled:opacity-50"
           >
             <X size={18} />
           </button>
@@ -196,7 +194,7 @@ export function AddEventModal({ open, onClose, onAdd }: AddEventModalProps) {
 
         <form onSubmit={handleSubmit} className="space-y-4">
           {/* Title - Row 1 */}
-          <div className="animate-in fade-in slide-in-from-bottom-2 duration-200 delay-75">
+          <div className="animate-in fade-in duration-150">
             <label className="block text-[13px] font-medium text-ink mb-1.5">
               Title
             </label>
@@ -216,7 +214,7 @@ export function AddEventModal({ open, onClose, onAdd }: AddEventModalProps) {
           </div>
 
           {/* Description - Row 2 */}
-          <div className="animate-in fade-in slide-in-from-bottom-2 duration-200 delay-100">
+          <div className="animate-in fade-in duration-150">
             <label className="block text-[13px] font-medium text-ink mb-1.5">
               Description <span className="text-muted font-normal">(optional)</span>
             </label>
@@ -234,7 +232,7 @@ export function AddEventModal({ open, onClose, onAdd }: AddEventModalProps) {
           </div>
 
           {/* Date Range - Row 3 (Start & End side by side) */}
-          <div className="grid grid-cols-2 gap-3 animate-in fade-in slide-in-from-bottom-2 duration-200 delay-150">
+          <div className="grid grid-cols-2 gap-3 animate-in fade-in duration-150">
             {/* Start Date */}
             <div>
               <label className="block text-[13px] font-medium text-ink mb-1.5">
@@ -300,15 +298,26 @@ export function AddEventModal({ open, onClose, onAdd }: AddEventModalProps) {
             </div>
           </div>
 
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block text-[12px] font-medium text-ink">Start time <span className="text-muted font-normal">(optional)</span>
+              <input type="time" value={formData.start_time || ""} onChange={(e) => setFormData((prev) => ({ ...prev, start_time: e.target.value }))} className={`${lightFieldClass} mt-1`} disabled={submitting} />
+            </label>
+            <label className="block text-[12px] font-medium text-ink">End time <span className="text-muted font-normal">(optional)</span>
+              <input type="time" value={formData.end_time || ""} onChange={(e) => setFormData((prev) => ({ ...prev, end_time: e.target.value }))} className={`${lightFieldClass} mt-1`} disabled={submitting} />
+            </label>
+          </div>
+
           {/* Color Picker - Row 4 */}
-          <div className="animate-in fade-in slide-in-from-bottom-2 duration-200 delay-200">
+          <div className="animate-in fade-in duration-150">
             <label className="block text-[13px] font-medium text-ink mb-2">
               Color
             </label>
             <div className="flex gap-2 flex-wrap">
-              {colors.map((color, index) => (
+              {CALENDAR_COLORS.map(({ name, value: color }) => (
                 <button
                   key={color}
+                  aria-label={`${name} event color`}
+                  title={name}
                   type="button"
                   onClick={() => setFormData((prev) => ({ ...prev, color }))}
                   disabled={submitting}
@@ -328,13 +337,13 @@ export function AddEventModal({ open, onClose, onAdd }: AddEventModalProps) {
 
           {/* Error */}
           {error && (
-            <div className="text-sm text-red-500 bg-red-50/50 rounded-lg px-3 py-2 animate-in fade-in duration-150">
+            <div className="rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-[13px] text-red-500 animate-in fade-in duration-150">
               {error}
             </div>
           )}
 
           {/* Actions */}
-          <div className="flex gap-2 pt-2 animate-in fade-in slide-in-from-bottom-2 duration-200 delay-250">
+          <div className="flex gap-2 pt-2 animate-in fade-in duration-150">
             <button
               type="button"
               onClick={handleClose}
@@ -357,7 +366,7 @@ export function AddEventModal({ open, onClose, onAdd }: AddEventModalProps) {
                   Adding...
                 </span>
               ) : (
-                "Add Event"
+                initialEvent ? "Save changes" : "Add Event"
               )}
             </button>
           </div>

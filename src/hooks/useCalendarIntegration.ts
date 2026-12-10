@@ -1,6 +1,6 @@
 // hooks/useCalendarIntegration.ts
 import { useState, useCallback } from 'react';
-import { CalendarEvent, NewCalendarEvent } from '../types/calendar';
+import type { CalendarEvent, NewCalendarEvent } from '../types/calendar';
 
 export function useCalendarIntegration() {
   const [events, setEvents] = useState<CalendarEvent[]>([]);

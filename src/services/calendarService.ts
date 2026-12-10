@@ -1,5 +1,5 @@
 // services/calendarService.ts
-import { CalendarEvent, NewCalendarEvent } from "../types/calendar";
+import type { CalendarEvent, NewCalendarEvent } from "../types/calendar";
 
 export class CalendarService {
   static async getEvents(): Promise<CalendarEvent[]> {
@@ -50,6 +50,6 @@ export class CalendarService {
   }
 
   static async deleteEvent(id: number): Promise<void> {
-    return window.RunaAPI.calendar.deleteEvent(id);
+    await window.RunaAPI.calendar.deleteEvent(id);
   }
 }

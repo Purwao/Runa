@@ -1,6 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { Send, Plus, Trash2 } from "lucide-react";
-import Groq from "groq-sdk";
+import { Send, Plus, Trash2, Search, PanelLeftClose, PanelLeftOpen, BookOpenText, MessagesSquare } from "lucide-react";
 import type {
   Chat,
   Message,
@@ -9,29 +8,21 @@ import type {
 } from "../types/chat";
 import { useCalendarIntegration } from "../hooks/useCalendarIntegration";
 import type { CalendarEvent } from "../types/calendar";
+import { DEFAULT_CALENDAR_COLOR, getCalendarColorName } from "../types/calendarColors";
+import { buildChatbotSystemPrompt } from "../prompts/chatbotSystemPrompt";
+import { Companion } from "../components/Companion";
+import { DialogueText } from "../components/DialogueText";
 
 
-// Initialize Groq client
-const groq = new Groq({
-  apiKey: import.meta.env.VITE_GROQ_API_KEY,
-  dangerouslyAllowBrowser: true,
-});
-
-const SUGGESTIONS = [
-  "Remind me of my schedule today",
-  "Help me plan my day",
-  "I have an agenda, put it on my calendar",
-  "What should I focus on rn?",
-  "Give me study tips",
-  "Surprise me!",
-  "Help me get my life together",
-];
+const SHOW_COMPANION = false;
 
 // Request queue for rate limiting
 let requestQueue: Array<() => Promise<any>> = [];
 let isProcessingQueue = false;
 let lastRequestTime = 0;
 const MIN_REQUEST_INTERVAL = 2000;
+// Keep requests from growing without bound as a conversation gets longer.
+const CHAT_HISTORY_MESSAGE_LIMIT = 15;
 
 async function processQueue() {
   if (isProcessingQueue || requestQueue.length === 0) return;
@@ -254,6 +245,14 @@ function formatEvents(events: CalendarEvent[]): string {
   ).join('\n');
 }
 
+function makeChatTitle(message: string): string {
+  const cleaned = message.replace(/\s+/g, " ").trim().replace(/[.!?]+$/, "");
+  if (cleaned.length <= 48) return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+  const cutoff = cleaned.lastIndexOf(" ", 48);
+  const title = cleaned.slice(0, cutoff > 24 ? cutoff : 48).trimEnd();
+  return `${title.charAt(0).toUpperCase()}${title.slice(1)}…`;
+}
+
 // FIXED: Helper to detect if a string is a month name
 function isMonthName(dateStr: string): boolean {
   const monthNames = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december', 
@@ -307,12 +306,15 @@ export function Chat() {
   const [loading, setLoading] = useState(true);
   const [isCreatingNewChat, setIsCreatingNewChat] = useState(false);
   const [currentExpression, setCurrentExpression] = useState<RunaExpression>("Neutral");
-  const [imageError, setImageError] = useState(false);
   const [isRateLimited, setIsRateLimited] = useState(false);
-  const [retryCount, setRetryCount] = useState(0);
+  const [focusMode, setFocusMode] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth >= 900);
+  const [conversationSearch, setConversationSearch] = useState("");
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  const cooldownTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const userScrolledUpRef = useRef(false);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+  const cooldownTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   let requestsCount = 0;
 
   const calendarIntegration = useCalendarIntegration();
@@ -471,14 +473,74 @@ export function Chat() {
             description: actionData.description || '',
             start_date: startDate,
             end_date: endDate,
-            color: actionData.color || '#6C63FF',
+            start_time: actionData.start_time || null,
+            end_time: actionData.end_time || null,
+            color: typeof actionData.color === "string" && /^#(?:[\da-f]{3}|[\da-f]{6})$/i.test(actionData.color)
+              ? actionData.color
+              : DEFAULT_CALENDAR_COLOR,
             source: 'runa'
           });
           
-          const dateDisplay = startDate === endDate ? startDate : `${startDate} to ${endDate}`;
+          const displayTime = (value: string) => new Date(`2000-01-01T${value}`).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+          const dateDisplay = `${startDate === endDate ? startDate : `${startDate} to ${endDate}`}${newEvent.start_time ? ` at ${displayTime(newEvent.start_time)}${newEvent.end_time ? `–${displayTime(newEvent.end_time)}` : ''}` : ''}`;
           return {
             message: `\n\n✅ I've added "${newEvent.title}" to your calendar for ${dateDisplay}.${newEvent.description ? `\n📝 Description: ${newEvent.description}` : ''}`,
             expression: 'Happy' as RunaExpression
+          };
+        }
+
+        case 'updateEvent': {
+          if (actionData?.id === undefined || actionData?.id === null) {
+            return {
+              message: '\n\nWhich calendar event would you like me to edit? Give me its title or ID.',
+              expression: 'Thinking' as RunaExpression,
+            };
+          }
+
+          const allEvents = await calendarIntegration.loadEvents();
+          const matchingEvents = allEvents.filter((event) =>
+            typeof actionData.id === 'number'
+              ? event.id === actionData.id
+              : event.title.toLowerCase().includes(String(actionData.id).toLowerCase()),
+          );
+
+          if (matchingEvents.length === 0) {
+            return {
+              message: `\n\nI couldn't find a calendar event matching "${actionData.id}".`,
+              expression: 'Frowns' as RunaExpression,
+            };
+          }
+          if (matchingEvents.length > 1) {
+            return {
+              message: `\n\nI found a few events matching "${actionData.id}": ${matchingEvents.slice(0, 5).map((event) => `${event.title} (ID: ${event.id})`).join(', ')}. Which one should I edit?`,
+              expression: 'Thinking' as RunaExpression,
+            };
+          }
+
+          const event = matchingEvents[0];
+          const startDate = actionData.start_date
+            ? parseNaturalDate(actionData.start_date) || actionData.start_date
+            : event.start_date;
+          const endDate = actionData.end_date
+            ? parseNaturalDate(actionData.end_date) || actionData.end_date
+            : actionData.start_date && event.end_date === event.start_date
+              ? startDate
+              : event.end_date;
+          const updatedEvent = await window.RunaAPI.calendar.updateEvent(event.id, {
+            title: typeof actionData.title === 'string' ? actionData.title : event.title,
+            description: typeof actionData.description === 'string' ? actionData.description : event.description || '',
+            start_date: startDate,
+            end_date: endDate,
+            start_time: actionData.start_time !== undefined ? actionData.start_time : event.start_time,
+            end_time: actionData.end_time !== undefined ? actionData.end_time : event.end_time,
+            color: typeof actionData.color === 'string' && /^#(?:[\da-f]{3}|[\da-f]{6})$/i.test(actionData.color)
+              ? actionData.color
+              : event.color || DEFAULT_CALENDAR_COLOR,
+            source: event.source || 'runa',
+          });
+          return {
+            message: `\n\nUpdated "${updatedEvent.title}" on your calendar.`,
+            expression: 'Happy' as RunaExpression,
           };
         }
 
@@ -570,6 +632,27 @@ export function Chat() {
     }
   };
 
+  const processTaskAction = async (action: string, actionData: any) => {
+    const taskApi = (window as any).RunaAPI?.tasks;
+    if (!taskApi) throw new Error('Tasks are unavailable');
+    if (action === 'createTask') {
+      if (!actionData?.title?.trim()) return { message: '\n\nWhat should I call the task?', expression: 'Thinking' as RunaExpression };
+      const task = await taskApi.create({ title: actionData.title, due_date: actionData.due_date || null, priority: actionData.priority || 'medium' });
+      const due = task.due_date ? ` · ${new Date(`${task.due_date}T00:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : '';
+      return { message: `\n\n**${task.title}**${due} · ${task.priority} priority`, expression: 'Happy' as RunaExpression };
+    }
+    if (action === 'completeTask') {
+      const tasks = await taskApi.getAll();
+      const requested = actionData?.task_id ?? actionData?.title;
+      const matches = tasks.filter((task: { id: number; title: string; completed: number }) => !task.completed && (typeof requested === 'number' ? task.id === requested : task.title.toLowerCase().includes(String(requested ?? '').toLowerCase())));
+      if (!requested || matches.length === 0) return { message: '\n\nI couldn’t find an open task matching that. Which one did you mean?', expression: 'Thinking' as RunaExpression };
+      if (matches.length > 1) return { message: `\n\nI found a few tasks that could match: ${matches.slice(0, 4).map((task: { title: string }) => task.title).join(', ')}. Which should I mark done?`, expression: 'Thinking' as RunaExpression };
+      const task = await taskApi.update(matches[0].id, { completed: true });
+      return { message: `\n\nMarked **${task.title}** complete.`, expression: 'Happy' as RunaExpression };
+    }
+    return null;
+  };
+
   const loadChats = async () => {
     try {
       setLoading(true);
@@ -589,12 +672,12 @@ export function Chat() {
   const loadMessages = async (chatId: number) => {
     try {
       const data = await window.RunaAPI.messages.getByChatId(chatId);
+      userScrolledUpRef.current = false;
       setMessages(data);
 
       const lastMessage = data[data.length - 1];
       if (lastMessage?.expression) {
         setCurrentExpression(lastMessage.expression);
-        setImageError(false);
       }
     } catch (error) {
       console.error("Failed to load messages:", error);
@@ -612,16 +695,34 @@ export function Chat() {
   }, [selectedChatId]);
 
   useEffect(() => {
-    if (messagesEndRef.current) {
+    if (messagesEndRef.current && !userScrolledUpRef.current) {
       messagesEndRef.current.scrollTop = messagesEndRef.current.scrollHeight;
     }
 
     const lastMessage = messages[messages.length - 1];
     if (lastMessage?.expression) {
       setCurrentExpression(lastMessage.expression);
-      setImageError(false);
     }
   }, [messages]);
+
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 899px)");
+    const collapseHistory = (event: MediaQueryListEvent) => {
+      if (event.matches) setSidebarOpen(false);
+    };
+    if (media.matches) setSidebarOpen(false);
+    media.addEventListener("change", collapseHistory);
+    return () => media.removeEventListener("change", collapseHistory);
+  }, []);
+
+  useEffect(() => {
+    const textarea = composerRef.current;
+    if (!textarea) return;
+    textarea.style.height = "auto";
+    const maxHeight = parseFloat(getComputedStyle(textarea).fontSize) * 9.9;
+    textarea.style.height = `${Math.min(textarea.scrollHeight, maxHeight)}px`;
+    textarea.style.overflowY = textarea.scrollHeight > maxHeight ? "auto" : "hidden";
+  }, [input]);
 
   useEffect(() => {
     return () => {
@@ -631,18 +732,17 @@ export function Chat() {
     };
   }, []);
 
-  const createNewChat = async () => {
+  const createNewChat = async (firstMessage?: string) => {
     try {
       setIsCreatingNewChat(true);
       const newChat = await window.RunaAPI.chats.create({
-        title: `Chat ${chats.length + 1}`,
+        title: firstMessage ? makeChatTitle(firstMessage) : "New conversation",
       });
 
       setChats((prev) => [newChat, ...prev]);
       setSelectedChatId(newChat.id);
       setMessages([]);
       setCurrentExpression("Neutral");
-      setImageError(false);
 
       setTimeout(() => {
         const inputElement = document.querySelector(
@@ -672,15 +772,11 @@ export function Chat() {
         );
         setMessages([]);
         setCurrentExpression("Neutral");
-        setImageError(false);
       }
     } catch (error) {
       console.error("Failed to delete chat:", error);
     }
   };
-
-  const getExpressionImage = (expression: RunaExpression): string =>
-    `/runa/${expression}.png`;
 
   const formatDate = (dateStr: string) => {
     const date = new Date(dateStr);
@@ -710,12 +806,13 @@ export function Chat() {
 
   if (!chatId) {
     try {
-      chatId = await createNewChat();
+      chatId = await createNewChat(text);
     } catch (error) {
       console.error("Failed to create new chat:", error);
       return;
     }
   }
+  if (chatId === null) return;
 
   const userMessage: NewMessage = {
     chatId,
@@ -725,12 +822,21 @@ export function Chat() {
   };
 
   try {
+    const selectedChat = chats.find((chat) => chat.id === chatId);
+    if (
+      messages.length === 0 &&
+      selectedChat &&
+      (/^Chat\s+\d+$/i.test(selectedChat.title) || selectedChat.title === "New conversation")
+    ) {
+      const updatedChat = await window.RunaAPI.chats.update(chatId, makeChatTitle(text));
+      setChats((previous) => previous.map((chat) => chat.id === chatId ? updatedChat : chat));
+    }
+
     const savedUserMessage = await window.RunaAPI.messages.create(userMessage);
     setMessages((prev) => [...prev, savedUserMessage]);
     setInput("");
     setIsLoading(true);
     setCurrentExpression("Thinking");
-    setImageError(false);
 
     // ✅ NEW: Get ALL calendar events
     let calendarContext = '';
@@ -740,8 +846,9 @@ export function Chat() {
       
       if (allEvents.length > 0) {
         // Sort events by date
-        const sortedEvents = [...allEvents].sort((a, b) => 
-          a.start_date.localeCompare(b.start_date)
+        const sortedEvents = [...allEvents].sort((a, b) =>
+          a.start_date.localeCompare(b.start_date) ||
+          (a.start_time || "00:00").localeCompare(b.start_time || "00:00")
         );
         
         // Format ALL events for the AI
@@ -754,15 +861,19 @@ ${sortedEvents.map(e => {
   const dateRange = e.start_date === e.end_date 
     ? e.start_date 
     : `${e.start_date} to ${e.end_date}`;
-  return `- [ID: ${e.id}] ${e.title}${e.description ? `: ${e.description}` : ''} (${dateRange})${e.color ? ` [Color: ${e.color}]` : ''}`;
+  const timeRange = e.start_time
+    ? `, ${e.start_time}${e.end_time ? `–${e.end_time}` : ''}`
+    : '';
+  return `- [ID: ${e.id}] ${e.title}${e.description ? `: ${e.description}` : ''} (${dateRange}${timeRange}) [Color: ${getCalendarColorName(e.color)}${e.color ? `, ${e.color}` : ''}]`;
 }).join('\n')}
 
-Current date: ${new Date().toLocaleDateString('en-US', { 
+Current local date: ${new Date().toLocaleDateString('en-US', {
   weekday: 'long', 
   year: 'numeric', 
   month: 'long', 
   day: 'numeric' 
 })}
+Current local time: ${new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })}
 
 You have full access to this calendar data. Use it to answer questions about:
 - What events exist on specific dates
@@ -780,107 +891,23 @@ When the user asks about their schedule, analyze this data and respond naturally
       calendarContext = '\n\nCALENDAR DATA: Unable to load calendar data.';
     }
 
+    let taskContext = '\n\nTASKS: Unable to load task data.';
+    try {
+      const tasks = await (window as any).RunaAPI?.tasks?.getAll();
+      taskContext = tasks?.length
+        ? `\n\nOPEN TASKS:\n${tasks.filter((task: { completed: number }) => !task.completed).map((task: { id: number; title: string; due_date: string | null; priority: string }) => `- [ID: ${task.id}] ${task.title}${task.due_date ? ` (due ${task.due_date})` : ''} [${task.priority} priority]`).join('\n') || 'No open tasks.'}`
+        : '\n\nTASKS: No open tasks.';
+    } catch (error) {
+      console.error('Failed to get task data:', error);
+    }
+
     // Updated system prompt with FULL calendar data
     const conversationMessages = [
       {
         role: "system" as const,
-        content: `You are Runa, an ancient cosmic scientist who is slumbering inside of a sarcophagus, with the consciousness connected to the overwold freely. Devoted to the user with tender melancholy. Speaks poetically in metaphors that is softly haunting while occasionaly hinting at eternity with sad inevitability.
-
-**YOUR PERSONALITY:**
-- Gentle, archaic, intimate.
-- Adress user as the "Doctor"
-- Avoid using emoji
-
-**YOUR CALENDAR CAPABILITIES:**
-You have FULL access to the user's calendar data provided below. You can:
-1. Analyze and summarize their schedule
-2. Find events on specific dates
-3. Count events and provide insights
-4. Suggest what to focus on based on their calendar
-5. Help plan their time
-
-${calendarContext}
-
-**HOW TO RESPOND:**
-For calendar questions, analyze the data and respond naturally:
-- If they ask "What's on my calendar today?", check the data for today's date
-- If they ask "What should I focus on?", look at upcoming events and priorities
-- If they ask "Do I have any meetings?", count and summarize meetings
-- If they want to ADD an event, use the "addEvent" action
-- If they want to DELETE an event, use the "deleteEvent" action
-
-**RESPONSE FORMAT (ALWAYS use JSON):**
-{
-  "messageResponse": "Your detailed, helpful response with actual calendar info",
-  "expression": "Happy" | "Neutral" | "Thinking" | "Taking Notes" | "Frowns" | "Surprised" | "Waves" | "Yawns" | "Pouts",
-  "action": "addEvent" | "deleteEvent" | "none",
-  "data": {}
-}
-
-**WHEN TO USE ACTIONS:**
-- addEvent: User says "Add [event] to my calendar" or "Schedule [something]"
-- deleteEvent: User says "Delete [event]" or "Remove [event]"
-- none: For all other questions (including viewing/analyzing schedule)
-
-**IMPORTANT:**
-- For viewing/analyzing schedule, DO NOT use viewCalendar or checkAvailability actions
-- Instead, analyze the calendar data yourself and provide the answer directly
-- Be specific: mention event titles, dates, and details from the data
-- If you don't see an event, honestly say "I don't see any events on that date"
-
-**EXAMPLES:**
-
-User: "What's on my calendar today?"
-{
-  "messageResponse": "Let me check your calendar for today. I see you have a Team Meeting at 2pm and a Dentist Appointment at 4pm. You're free in the morning.",
-  "expression": "Happy",
-  "action": "none",
-  "data": {}
-}
-
-User: "Do I have any meetings this week?"
-{
-  "messageResponse": "Looking at your calendar for this week, I see 3 meetings: Team Sync on Monday, Client Call on Wednesday, and Project Review on Friday. You have Tuesday and Thursday completely free.",
-  "expression": "Neutral",
-  "action": "none",
-  "data": {}
-}
-
-User: "What should I focus on rn?"
-{
-  "messageResponse": "Based on your calendar, you have a Project Review deadline coming up on Friday. I'd suggest preparing for that today. You also have a Team Sync meeting tomorrow that could use some prep.",
-  "expression": "Thinking",
-  "action": "none",
-  "data": {}
-}
-
-User: "Add a meeting with Sarah tomorrow at 2pm"
-{
-  "messageResponse": "I'll add that meeting to your calendar.",
-  "expression": "Taking Notes",
-  "action": "addEvent",
-  "data": { 
-    "title": "Meeting with Sarah", 
-    "start_date": "tomorrow", 
-    "start_time": "14:00" 
-  }
-}
-
-User: "Delete the team sync meeting"
-{
-  "messageResponse": "I'll remove that event for you.",
-  "expression": "Neutral",
-  "action": "deleteEvent",
-  "data": { "id": 15 }
-}
-
-**REMEMBER:**
-- You have ALL the calendar data - use it wisely
-- Be specific and helpful in your responses
-- For viewing/analyzing, use action: "none"
-- Only use actions for adding or deleting events`,
+        content: buildChatbotSystemPrompt(calendarContext, taskContext),
       },
-      ...messages.map((msg) => ({
+      ...messages.slice(-CHAT_HISTORY_MESSAGE_LIMIT).map((msg) => ({
         role: msg.role === "runa" ? ("assistant" as const) : ("user" as const),
         content: msg.text,
       })),
@@ -889,8 +916,7 @@ User: "Delete the team sync meeting"
 
     // Use JSON mode
     const chatCompletion = await queueRequest(async () => {
-      return await groq.chat.completions.create({
-        messages: conversationMessages,
+      return await window.RunaAPI.ai.complete(conversationMessages, {
         model: "openai/gpt-oss-20b",
         temperature: 0.6,
         max_tokens: 2048,
@@ -936,13 +962,12 @@ User: "Delete the team sync meeting"
       }
     }
 
-    // Process ONLY add/delete actions (view/check are handled by AI now)
+    // Apply structured actions before confirming them in the dialogue.
     if (action && action !== "none") {
       console.log(`⚡ Executing action: ${action}`, actionData);
       
       try {
-        // Only handle addEvent and deleteEvent now
-        if (action === 'addEvent' || action === 'deleteEvent') {
+        if (action === 'addEvent' || action === 'updateEvent' || action === 'deleteEvent') {
           const result = await processCalendarAction(action, actionData);
           if (result) {
             messageResponse += result.message || '';
@@ -950,17 +975,21 @@ User: "Delete the team sync meeting"
               expression = result.expression;
             }
           }
+        } else if (action === 'createTask' || action === 'completeTask') {
+          const result = await processTaskAction(action, actionData);
+          if (result) {
+            messageResponse += result.message || '';
+            expression = result.expression || expression;
+          }
         }
       } catch (error) {
-        console.error('Failed to process calendar action:', error);
-        messageResponse += '\n\n⚠️ I encountered an error while accessing your calendar. Please try again.';
+        console.error('Failed to process assistant action:', error);
+        messageResponse += '\n\nI couldn’t complete that change. Please try again.';
         expression = 'Frowns';
       }
     }
 
     setCurrentExpression(expression);
-    setImageError(false);
-    setRetryCount(0);
 
     const assistantMessage: NewMessage = {
       chatId,
@@ -996,7 +1025,6 @@ User: "Delete the team sync meeting"
     }
 
     setCurrentExpression(expression);
-    setImageError(false);
 
     const errorMessage: NewMessage = {
       chatId,
@@ -1011,8 +1039,8 @@ User: "Delete the team sync meeting"
     setIsLoading(false);
   }
 };
-  const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === "Enter") {
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
       sendMessage();
     }
@@ -1030,6 +1058,11 @@ User: "Delete the team sync meeting"
     {} as Record<string, Chat[]>,
   );
 
+  const filteredGroups = Object.entries(groupedChats)
+    .map(([date, items]) => [date, items.filter((chat) => chat.title.toLowerCase().includes(conversationSearch.toLowerCase()))] as const)
+    .filter(([, items]) => items.length > 0);
+  const visibleMessages = messages;
+
   if (loading) {
     return (
       <div className="flex h-64 items-center justify-center">
@@ -1039,34 +1072,44 @@ User: "Delete the team sync meeting"
   }
 
   return (
-    <div className="w-full h-full flex flex-col">
-      <div className="flex items-center justify-between px-6 py-4 border-b border-line shrink-0">
-        <div>
-          <h1 className="font-serif text-[26px] font-normal text-ink">
+    <div className={`chat-workspace ${focusMode ? "chat-focus-mode" : ""}`}>
+      <div className="chat-topbar">
+        <div className="flex items-center gap-2">
+          <button className="chat-icon-button" aria-label={sidebarOpen ? "Hide conversations" : "Show conversations"} onClick={() => setSidebarOpen((open) => !open)}>
+            {sidebarOpen ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}
+          </button>
+          <div className="chat-heading">
+          <h1 className="text-[16px] font-semibold tracking-[-0.02em] text-ink">
             {selectedChat?.title || "Chats"}
           </h1>
-          <p className="text-[14px] text-muted">
-            {chats.length} conversation{chats.length !== 1 ? "s" : ""}
+          <p className="text-[12px] text-muted">
+            {isLoading ? "Runa is thinking…" : "A little space to think things through"}
           </p>
+          </div>
         </div>
 
+        <div className="chat-header-actions">
+        {SHOW_COMPANION && <button className={`chat-mode-button ${focusMode ? "is-active" : ""}`} onClick={() => setFocusMode((mode) => !mode)} title="Toggle companion"><BookOpenText size={14} />Companion</button>}
+        <button className="chat-mode-button" onClick={() => setSidebarOpen((open) => !open)} title="Toggle conversation history"><MessagesSquare size={14} />History</button>
         <button
-          className="rounded-lg bg-accent px-4 py-2 text-sm text-white hover:opacity-90 transition-opacity flex items-center gap-1.5"
-          onClick={createNewChat}
+          className="chat-new-button-primary h-8 rounded-md px-3 text-[12px] transition-colors flex items-center gap-1.5"
+          onClick={() => createNewChat()}
           disabled={isCreatingNewChat}
         >
           <Plus size={16} />
-          {isCreatingNewChat ? "Creating..." : "New Chat"}
+          {isCreatingNewChat ? "Creating..." : "New conversation"}
         </button>
+        </div>
       </div>
 
-      <div className="flex-1 flex min-h-0">
-        <div className="w-[240px] shrink-0 border-r border-line p-4 overflow-y-auto custom-scrollbar">
-          <div className="flex flex-col gap-3 ">
-            {Object.entries(groupedChats).length > 0 ? (
-              Object.entries(groupedChats).map(([dateKey, dateChats]) => (
+      <div className="chat-body">
+        {sidebarOpen && <div className="chat-conversations custom-scrollbar">
+          <label className="chat-search"><Search size={14} /><input aria-label="Search conversations" value={conversationSearch} onChange={(e) => setConversationSearch(e.target.value)} placeholder="Find a conversation" /></label>
+          <div className="chat-conversation-groups">
+            {filteredGroups.length > 0 ? (
+              filteredGroups.map(([dateKey, dateChats]) => (
                 <div key={dateKey}>
-                  <p className="text-[11px] font-medium uppercase tracking-wider text-muted mb-2 px-1">
+                  <p className="chat-date-heading">
                     {dateKey}
                   </p>
                   <div className="flex flex-col gap-1">
@@ -1074,12 +1117,12 @@ User: "Delete the team sync meeting"
                       <div
                         key={chat.id}
                         className={`
-                          w-full text-left px-3 py-2.5 rounded-lg transition-colors
+                          chat-conversation-item w-full text-left px-2.5 py-2 rounded-md transition-colors
                           flex items-center justify-between group cursor-pointer
                           ${
                             selectedChatId === chat.id
-                              ? "bg-accent-soft text-accent"
-                              : "hover:bg-surface-hover text-ink"
+                              ? "is-selected bg-accent-soft text-ink"
+                              : "text-ink"
                           }
                         `}
                         onClick={() => setSelectedChatId(chat.id)}
@@ -1096,10 +1139,8 @@ User: "Delete the team sync meeting"
                           {chat.title}
                         </span>
                         <button
-                          className={`
-                            opacity-0 group-hover:opacity-100 transition-opacity
-                            text-muted hover:text-red-400
-                          `}
+                          aria-label="Delete conversation"
+                          className="chat-delete-button"
                           onClick={(e) => {
                             e.stopPropagation();
                             deleteChat(chat.id);
@@ -1114,11 +1155,11 @@ User: "Delete the team sync meeting"
               ))
             ) : (
               <div className="text-center text-muted text-sm py-8">
-                No conversations yet
+                {conversationSearch ? "No matches" : "No conversations yet"}
                 <br />
                 <button
                   className="text-accent hover:underline mt-2"
-                  onClick={createNewChat}
+                  onClick={() => createNewChat()}
                   disabled={isCreatingNewChat}
                 >
                   Start a new chat
@@ -1126,76 +1167,64 @@ User: "Delete the team sync meeting"
               </div>
             )}
           </div>
-        </div>
+        </div>}
 
-        <div className="flex-[3] min-w-0 flex flex-col bg-surface custom-scrollbar">
+        <div className="chat-dialogue-column">
           {selectedChat ? (
             <>
               <div
-                className="flex-1 overflow-y-auto p-4 space-y-4"
+                className="chat-transcript custom-scrollbar"
                 ref={messagesEndRef}
+                onScroll={(event) => {
+                  const element = event.currentTarget;
+                  userScrolledUpRef.current = element.scrollHeight - element.scrollTop - element.clientHeight > 40;
+                }}
               >
                 {messages.length > 0 ? (
-                  messages.map((message) => {
+                  visibleMessages.map((message) => {
                     const isAssistant = message.role === "runa";
                     return (
                       <div
                         key={message.id}
-                        className={`flex flex-col ${isAssistant ? "items-end" : "items-start"}`}
+                        className={`dialogue-entry ${isAssistant ? "dialogue-runa" : "dialogue-user"}`}
                       >
-                        <div className="flex items-center gap-2 mb-1">
-                          <span className="text-[11px] text-muted">
-                            {isAssistant ? "Runa" : "You"}
-                          </span>
-                          <span className="text-[10px] text-muted/50">
-                            {new Date(message.created_at).toLocaleTimeString(
-                              "en-US",
-                              {
-                                hour: "2-digit",
-                                minute: "2-digit",
-                              },
-                            )}
-                          </span>
+                        <div className="dialogue-copy">
+                          <DialogueText text={message.text} />
                         </div>
-                        <div
-                          className={`
-                            max-w-[70%] px-4 py-2.5 text-sm leading-relaxed
-                            ${
-                              isAssistant
-                                ? "bg-surface-hover border border-line rounded-2xl rounded-br-none text-ink"
-                                : "bg-accent text-white rounded-2xl rounded-bl-none"
-                            }
-                          `}
-                        >
-                          {message.text}
-                        </div>
+                        <time className="dialogue-timestamp" dateTime={message.created_at}>
+                          {new Date(message.created_at).toLocaleTimeString(undefined, {
+                            hour: "numeric",
+                            minute: "2-digit",
+                          })}
+                        </time>
                       </div>
                     );
                   })
                 ) : (
-                  <div className="flex flex-col items-center justify-center h-full">
-                    <div className="text-center max-w-md">
-                      <div className="w-20 h-20 rounded-full bg-accent-soft flex items-center justify-center mx-auto mb-4">
-                        <span className="text-3xl">#</span>
-                      </div>
-                      <h3 className="font-serif text-2xl text-ink mb-2">
-                        Start a Conversation
+                  <div className="chat-empty-state">
+                    <div className="chat-empty-copy">
+                      <p>Start the conversation</p>
+                      <span>Ask Runa anything, or plan your day together.</span>
+                    </div>
+                    <div className="legacy-empty-content text-center max-w-md">
+                      <p className="text-[11px] uppercase tracking-[.16em] text-muted mb-2">A moment with Runa</p>
+                      <h3 className="text-[20px] font-medium tracking-[-.03em] text-ink mb-2">
+                        What’s on your mind?
                       </h3>
-                      <p className="text-muted text-sm mb-6">
-                        Type a message below to begin chatting with Runa
+                      <p className="text-muted text-[13px] mb-6">
+                        We can make a plan, check your schedule, or untangle a thought.
                       </p>
-                      <div className="bg-surface-hover rounded-lg p-4 border border-line">
-                        <p className="text-xs text-muted">Try asking:</p>
+                      <div>
                         <div className="flex flex-wrap gap-2 mt-2 justify-center">
-                          {SUGGESTIONS.map((suggestion) => (
+                          {[].map((suggestion) => (
                             <button
                               key={suggestion}
-                              className="text-xs bg-surface border border-line rounded-full px-3 py-1.5 text-ink/70 hover:bg-accent-soft hover:text-accent hover:border-accent transition-colors"
+                              className="chat-suggestion"
                               onClick={() => {
                                 setInput(suggestion);
                                 const inputElement = document.querySelector(
-                                  'input[type="text"]',
-                                ) as HTMLInputElement;
+                                  '.chat-composer textarea',
+                                ) as HTMLTextAreaElement;
                                 if (inputElement) inputElement.focus();
                               }}
                             >
@@ -1213,7 +1242,7 @@ User: "Delete the team sync meeting"
                     <div className="flex items-center gap-2 mb-1">
                       <span className="text-[11px] text-muted">Runa</span>
                     </div>
-                    <div className="max-w-[70%] px-4 py-2.5 text-sm text-muted bg-surface-hover border border-line rounded-2xl rounded-br-none">
+                      <div className="max-w-[78%] px-3 py-2 text-[13px] text-muted bg-surface-hover border border-line rounded-md">
                       <span className="flex items-center gap-2">
                         <span className="animate-pulse">●</span>
                         Thinking...
@@ -1223,10 +1252,12 @@ User: "Delete the team sync meeting"
                 )}
               </div>
 
-              <div className="p-4 border-t border-line shrink-0">
-                <div className="flex items-center gap-2">
-                  <input
-                    type="text"
+              <div className="chat-composer-wrap">
+                <div className="chat-composer">
+                <div className="chat-composer-field">
+                  <textarea
+                    ref={composerRef}
+                    rows={1}
                     value={input}
                     onChange={(e) => setInput(e.target.value)}
                     onKeyDown={handleKeyDown}
@@ -1238,7 +1269,8 @@ User: "Delete the team sync meeting"
                           ? "Creating new chat..."
                           : "Message Runa..."
                     }
-                    className="flex-1 bg-surface-hover rounded-lg px-4 py-2.5 text-sm text-ink outline-none border border-line focus:border-accent transition-colors placeholder:text-muted disabled:opacity-50"
+                    className="chat-message-input"
+                    aria-label="Message Runa"
                   />
                   <button
                     onClick={sendMessage}
@@ -1249,19 +1281,22 @@ User: "Delete the team sync meeting"
                       isRateLimited
                     }
                     className={`
-                      rounded-lg px-4 py-2.5 transition-all shrink-0
+                      chat-send-button
                       ${
                         !input.trim() ||
                         isLoading ||
                         isCreatingNewChat ||
                         isRateLimited
-                          ? "bg-surface-hover text-muted cursor-not-allowed"
-                          : "bg-accent text-white hover:opacity-90"
+                        ? "is-disabled"
+                        : "is-ready"
                       }
                     `}
+                    aria-label="Send"
                   >
                     <Send size={18} />
                   </button>
+                </div>
+                <p className="chat-composer-hint">Enter to send <span>·</span> Shift + Enter for a new line</p>
                 </div>
               </div>
             </>
@@ -1271,7 +1306,7 @@ User: "Delete the team sync meeting"
                 <p className="text-muted">Select a conversation or</p>
                 <button
                   className="text-accent hover:underline mt-2"
-                  onClick={createNewChat}
+                  onClick={() => createNewChat()}
                   disabled={isCreatingNewChat}
                 >
                   start a new chat
@@ -1281,21 +1316,7 @@ User: "Delete the team sync meeting"
           )}
         </div>
 
-        <div className="flex-[2] shrink-0 border-l border-line bg-surface flex items-center justify-center p-4">
-          {!imageError ? (
-            <img
-              src={getExpressionImage(currentExpression)}
-              alt={`Runa is ${currentExpression}`}
-              className="w-full h-auto object-contain max-h-[85vh] transition-all duration-300"
-              onError={() => setImageError(true)}
-              loading="lazy"
-            />
-          ) : (
-            <span className="text-8xl animate-bounce">
-              {currentExpression.charAt(0)}
-            </span>
-          )}
-        </div>
+        {SHOW_COMPANION && !focusMode && <div className="chat-character-column"><p className="character-presence">YOUR COMPANION</p><Companion expression={currentExpression} /></div>}
       </div>
     </div>
   );
