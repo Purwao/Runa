@@ -24,6 +24,7 @@ class DatabaseService {
 
     // Create tables
     this.createTables();
+    this.migrate();
 
     console.log(`✅ Database initialized at: ${this.dbPath}`);
     return this.db;
@@ -38,6 +39,8 @@ class DatabaseService {
         description TEXT,
         start_date TEXT NOT NULL,
         end_date TEXT NOT NULL,
+        start_time TEXT,
+        end_time TEXT,
         color TEXT,
         created_at TEXT DEFAULT CURRENT_TIMESTAMP,
         updated_at TEXT DEFAULT CURRENT_TIMESTAMP
@@ -139,6 +142,19 @@ class DatabaseService {
     `);
 
     this.db.exec(`
+      CREATE TABLE IF NOT EXISTS tasks (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        title TEXT NOT NULL,
+        due_date TEXT,
+        priority TEXT NOT NULL DEFAULT 'medium',
+        completed INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE INDEX IF NOT EXISTS idx_tasks_due_date ON tasks(due_date);
+    `);
+
+    this.db.exec(`
       CREATE TABLE IF NOT EXISTS messages (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         chat_id INTEGER NOT NULL,
@@ -183,7 +199,9 @@ class DatabaseService {
 
   // Run migrations if needed
   migrate() {
-    // Add future migrations here
+    const columns = new Set(this.db.pragma("table_info(events)").map((column) => column.name));
+    if (!columns.has("start_time")) this.db.exec("ALTER TABLE events ADD COLUMN start_time TEXT");
+    if (!columns.has("end_time")) this.db.exec("ALTER TABLE events ADD COLUMN end_time TEXT");
     console.log("✅ Migrations complete");
   }
 }

@@ -208,5 +208,17 @@ contextBridge.exposeInMainWorld(
           chatId
         ),
     },
+    tasks: {
+      getAll: () => ipcRenderer.invoke("tasks:getAll"),
+      create: (taskData) => ipcRenderer.invoke("tasks:create", taskData),
+      update: (id, taskData) => ipcRenderer.invoke("tasks:update", { id, ...taskData }),
+      delete: (id) => ipcRenderer.invoke("tasks:delete", id),
+    },
+    ai: {
+      complete: (messages, options) => ipcRenderer.invoke("ai:complete", messages, options),
+    },
+    localData: {
+      exportAll: () => ipcRenderer.invoke("data:export-local"),
+    },
   }
 );

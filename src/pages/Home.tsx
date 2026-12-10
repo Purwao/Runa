@@ -7,13 +7,13 @@ import {
   Clock,
   MessageCircle,
   RefreshCcw,
-  Sparkles,
 } from "lucide-react";
 import type { CalendarEvent } from "../types/calendar";
 import type { Journal as JournalType, Note } from "../types/journal";
 import { useQuote } from "../hooks/useQuote";
 
 const pad = (n: number) => String(n).padStart(2, "0");
+const SHOW_TASKS_SHORTCUT = false;
 
 function greeting() {
   const hour = new Date().getHours();
@@ -113,6 +113,11 @@ function formatEventDate(startDate: string, endDate: string): string {
   return `${start.toLocaleDateString("en-US", { month: "short", day: "numeric" })} – ${end.toLocaleDateString("en-US", { month: "short", day: "numeric" })}`;
 }
 
+function formatEventTime(value?: string | null): string {
+  if (!value) return "";
+  return new Date(`2000-01-01T${value}`).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+}
+
 function relativeDay(dateStr: string): string {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
@@ -120,12 +125,10 @@ function relativeDay(dateStr: string): string {
   const diff = Math.round(
     (target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24),
   );
-  if (diff === 0) return "Today";
-  if (diff === 1) return "Tomorrow";
-  if (diff > 1 && diff <= 6) {
+  if (diff >= 0 && diff <= 6) {
     return target.toLocaleDateString("en-US", { weekday: "long" });
   }
-  return target.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return target.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
 }
 
 // ------------------------------------------------------------
@@ -149,13 +152,13 @@ function SectionCard({
   emptyIcon?: React.ReactNode;
 }) {
   return (
-    <section className="group/card flex h-full flex-col rounded-2xl border border-line bg-surface/60 backdrop-blur-sm transition-colors hover:border-line/80">
-      <header className="flex items-center justify-between border-b border-line/60 px-5 py-3.5">
-        <div className="flex items-center gap-2.5">
-          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-accent-soft text-accent">
+    <section className="home-section group/card flex h-full flex-col">
+      <header className="flex items-center justify-between border-b border-line/60 px-0 py-2">
+        <div className="flex items-center gap-2">
+          <span className="flex h-4 w-4 items-center justify-center text-muted">
             {icon}
           </span>
-          <h2 className="text-[13px] font-medium tracking-wide text-ink">
+          <h2 className="text-[12px] font-medium tracking-wide text-ink">
             {title}
           </h2>
         </div>
@@ -171,9 +174,9 @@ function SectionCard({
         </a>
       </header>
 
-      <div className="flex-1 px-5 py-4">
+      <div className="flex-1 px-0 py-1.5">
         {isEmpty ? (
-          <div className="flex flex-col items-center justify-center py-6 text-center">
+          <div className="flex min-h-[92px] flex-1 flex-col items-center justify-center py-3 text-center">
             {emptyIcon && (
               <span className="mb-2 text-muted opacity-40">{emptyIcon}</span>
             )}
@@ -194,49 +197,31 @@ function StatBlock({
   value,
   hint,
   icon,
-  accent = false,
 }: {
   label: string;
   value: number | string;
   hint?: string;
   icon: React.ReactNode;
-  accent?: boolean;
 }) {
   return (
-    <div className="flex min-w-0 items-center gap-3 px-4 py-3.5">
-      <span
-        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
-          accent ? "bg-accent/10 text-accent" : "bg-surface-hover text-muted"
-        }`}
-      >
-        {icon}
-      </span>
-
-      <div className="min-w-0 flex-1">
-        <p className="text-[10.5px] uppercase tracking-wider text-muted">
-          {label}
-        </p>
-        {hint && (
-          <p className="mt-0.5 truncate text-[11.5px] text-muted/80">
-            {hint}
-          </p>
-        )}
+    <div className="home-summary-copy">
+      <span className="home-summary-icon">{icon}</span>
+      <div className="home-summary-labels">
+        <p className="home-summary-label">{label}</p>
+        {hint && <p className="home-summary-hint">{hint}</p>}
       </div>
-
-      <p className="shrink-0 font-serif text-[24px] leading-none text-ink">
-        {value}
-      </p>
+      <p className="home-summary-value">{value}</p>
     </div>
   );
 }
 
 function EventRow({ event }: { event: CalendarEvent }) {
-  const color = event.color || "#6C63FF";
+  const color = event.color || "var(--ink)";
   return (
     <li className="group -mx-2 flex items-start gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-surface-hover/50">
       <span
         className="mt-1.5 h-2 w-2 shrink-0 rounded-full ring-2 ring-offset-2 ring-offset-surface"
-        style={{ backgroundColor: color, boxShadow: `0 0 0 3px ${color}22` }}
+        style={{ backgroundColor: color }}
       />
       <div className="min-w-0 flex-1">
         <p className="truncate text-[13.5px] leading-snug text-ink">
@@ -249,7 +234,7 @@ function EventRow({ event }: { event: CalendarEvent }) {
         )}
       </div>
       <span className="shrink-0 whitespace-nowrap text-[10.5px] font-medium uppercase tracking-wide text-muted">
-        {formatEventDate(event.start_date, event.end_date)}
+        {event.start_time && `${formatEventTime(event.start_time)} · `}{formatEventDate(event.start_date, event.end_date)}
       </span>
     </li>
   );
@@ -270,36 +255,26 @@ function QuotePanel({
   onRefresh: () => void;
 }) {
   return (
-    <div className="group relative h-full overflow-hidden rounded-2xl border border-line bg-surface/40 px-6 py-5 backdrop-blur-sm transition-colors hover:border-line/80">
-      <div className="pointer-events-none absolute -right-10 -top-10 h-32 w-32 rounded-full bg-warm/10 blur-3xl" />
-      <div className="pointer-events-none absolute -bottom-12 -left-6 h-28 w-28 rounded-full bg-accent/8 blur-3xl" />
+    <div className="group relative h-full px-1 py-1">
 
       <div className="relative flex h-full items-start gap-4">
-        <span
-          aria-hidden
-          className="select-none font-serif text-[48px] leading-none text-accent/30"
-          style={{ marginTop: "-10px" }}
-        >
-          &ldquo;
-        </span>
-
         <div className="flex min-w-0 flex-1 flex-col">
           {loading && !quote ? (
             <div className="space-y-2.5 pt-1">
-              <div className="h-4 w-5/6 animate-pulse rounded bg-surface-hover" />
-              <div className="h-4 w-3/5 animate-pulse rounded bg-surface-hover" />
-              <div className="mt-3 h-3 w-24 animate-pulse rounded bg-surface-hover" />
+              <div className="h-4 w-5/6 rounded bg-surface-hover" />
+              <div className="h-4 w-3/5 rounded bg-surface-hover" />
+              <div className="mt-3 h-3 w-24 rounded bg-surface-hover" />
             </div>
           ) : (
             <>
-              <p className="font-serif text-[17px] italic leading-relaxed text-ink/90">
+              <p className="text-[13px] leading-relaxed text-ink">
                 {quote?.quote}
               </p>
 
               <div className="mt-auto flex items-center gap-2 pt-4">
                 <span className="h-px w-6 bg-accent/40" />
                 <p className="text-[12px] text-muted">
-                  {quote?.author}
+                  William Shakespeare
                   {source === "fallback" && (
                     <span className="ml-2 text-[10px] opacity-60">
                       (offline)
@@ -316,7 +291,7 @@ function QuotePanel({
           disabled={loading}
           title="Another word"
           aria-label="Refresh quote"
-          className="shrink-0 rounded-lg p-2 text-muted opacity-0 transition-all hover:bg-surface-hover hover:text-accent group-hover:opacity-100 disabled:cursor-not-allowed disabled:opacity-40"
+          className="shrink-0 rounded-md p-1.5 text-muted transition-colors hover:bg-surface-hover hover:text-accent disabled:cursor-not-allowed disabled:opacity-40"
         >
           <RefreshCcw
             size={14}
@@ -340,38 +315,17 @@ function StatsPanel({
   todayHint,
   upcomingCount,
   upcomingHint,
-  totalNotes,
-  journalCount,
 }: {
   todayCount: number;
   todayHint: string;
   upcomingCount: number;
   upcomingHint: string;
-  totalNotes: number;
-  journalCount: number;
 }) {
   return (
-    <div className="h-full overflow-hidden rounded-2xl border border-line bg-surface/60 backdrop-blur-sm transition-colors hover:border-line/80">
-      <div className="flex h-full flex-col divide-y divide-line/60">
-        <StatBlock
-          label="Today"
-          value={todayCount}
-          hint={todayHint}
-          icon={<CalendarDays size={16} />}
-          accent={todayCount > 0}
-        />
-        <StatBlock
-          label="Next 7 days"
-          value={upcomingCount}
-          hint={upcomingHint}
-          icon={<Clock size={16} />}
-        />
-        <StatBlock
-          label="Notes"
-          value={totalNotes}
-          hint={`${journalCount} journal${journalCount !== 1 ? "s" : ""}`}
-          icon={<BookOpen size={16} />}
-        />
+    <div className="home-stats">
+      <div className="home-summary-grid">
+        <a href="#/calendar" className="home-summary-card"><StatBlock label="Today" value={todayCount} hint={todayCount ? todayHint : "Nothing scheduled"} icon={<CalendarDays size={18} />} /></a>
+        <a href="#/calendar" className="home-summary-card"><StatBlock label="Next 7 days" value={upcomingCount} hint={upcomingCount ? upcomingHint : "Nothing scheduled"} icon={<Clock size={18} />} /></a>
       </div>
     </div>
   );
@@ -381,7 +335,7 @@ function StatsPanel({
 // Main Home component
 // ------------------------------------------------------------
 export function Home() {
-  const { events, journals, recentNotes, loading } = useDashboardData();
+  const { events, recentNotes, loading } = useDashboardData();
   const {
     quote,
     source,
@@ -405,34 +359,32 @@ export function Home() {
     return events
       .filter((e) => e.start_date > todayStr && e.start_date <= endStr)
       .sort((a, b) => a.start_date.localeCompare(b.start_date))
-      .slice(0, 4);
+      .slice(0, 5);
   }, [events, todayStr]);
 
-  const totalNotes = journals.reduce((sum, j) => sum + j.note_count, 0);
 
   // Loading state
   if (loading) {
     return (
-      <div className="w-full">
-        <div className="mb-3.5 h-[150px] animate-pulse rounded-2xl border border-line bg-surface/40" />
-        <div className="mb-5 grid grid-cols-1 gap-3.5 lg:grid-cols-[minmax(0,1.6fr)_minmax(260px,1fr)]">
-          <div className="h-[180px] animate-pulse rounded-2xl border border-line bg-surface/40" />
-          <div className="h-[180px] animate-pulse rounded-2xl border border-line bg-surface/40" />
-        </div>
-        <div className="mb-3.5 grid grid-cols-1 gap-3.5 lg:grid-cols-2">
+      <div className="home-dashboard flex min-h-[calc(100vh-40px)] flex-col">
+        <div className="h-[72px] rounded-lg border border-line bg-surface/40" />
+        <div className="h-[56px] rounded-lg border border-line bg-surface/40" />
+        <div className="home-dashboard-grid">
           {[0, 1].map((i) => (
             <div
               key={i}
-              className="h-[220px] animate-pulse rounded-2xl border border-line bg-surface/40"
+              className="h-full min-h-[180px] rounded-lg border border-line bg-surface/40"
             />
           ))}
+          <div className="h-full min-h-[160px] rounded-lg border border-line bg-surface/40" />
+          <div className="h-full min-h-[160px] rounded-lg border border-line bg-surface/40" />
+          <div className="h-[48px] rounded-lg border border-line bg-surface/40" />
         </div>
-        <div className="mb-3.5 h-[200px] animate-pulse rounded-2xl border border-line bg-surface/40" />
-        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+        <div className="grid grid-cols-2 gap-2">
           {[0, 1].map((i) => (
             <div
               key={i}
-              className="h-[80px] animate-pulse rounded-2xl border border-line bg-surface/40"
+              className="h-[40px] rounded-lg border border-line bg-surface/40"
             />
           ))}
         </div>
@@ -441,15 +393,13 @@ export function Home() {
   }
 
   return (
-    <div className="w-full">
+    <div className="home-dashboard flex min-h-[calc(100vh-40px)] flex-col">
       {/* 1. Hero — full width */}
-      <div className="relative mb-3.5 overflow-hidden rounded-2xl border border-line bg-gradient-to-br from-accent-soft/60 via-surface/40 to-surface/10 px-6 py-6">
-        <div className="pointer-events-none absolute -right-8 -top-10 h-40 w-40 rounded-full bg-accent/10 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-12 right-20 h-32 w-32 rounded-full bg-warm/10 blur-3xl" />
+      <div className="border-b border-line pb-2">
 
         <div className="relative flex items-start justify-between gap-4">
           <div className="min-w-0">
-            <h1 className="mb-1.5 font-serif text-[28px] font-normal leading-tight text-ink">
+            <h1 className="mb-1 text-[22px] font-medium leading-tight tracking-[-0.035em] text-ink">
               {greeting()}
             </h1>
             <p className="text-[13.5px] text-muted">
@@ -461,8 +411,8 @@ export function Home() {
               })}
             </p>
             {todayEvents.length > 0 ? (
-              <p className="mt-3 flex items-center gap-2 text-[13px] text-ink/80">
-                <Sparkles size={14} className="text-accent" />
+              <p className="home-today-notice mt-3 flex items-center gap-2 text-[13px] text-ink/80">
+                <CalendarDays size={14} className="text-muted" />
                 You have{" "}
                 <span className="font-medium text-accent">
                   {todayEvents.length} event
@@ -471,35 +421,22 @@ export function Home() {
                 today.
               </p>
             ) : (
-              <p className="mt-3 flex items-center gap-2 text-[13px] text-muted">
-                <Sparkles size={14} className="text-accent/70" />
-                A "clear" day ahead — a rare gift.
+              <p className="home-today-notice mt-3 flex items-center gap-2 text-[13px] text-muted">
+                <CalendarDays size={14} className="text-muted" />
+                No events scheduled today.
               </p>
             )}
           </div>
 
-          <a
-            href="#/chat"
-            className="group hidden shrink-0 items-center gap-2 rounded-xl border border-accent/30 bg-accent px-4 py-2.5 text-[13px] font-medium text-white shadow-sm transition-all hover:shadow-md hover:brightness-105 sm:flex"
-          >
+          <a href="#/chat" className="home-talk-button">
             <MessageCircle size={15} />
             Talk to Runa
-            <ArrowRight
-              size={14}
-              className="transition-transform group-hover:translate-x-0.5"
-            />
           </a>
         </div>
       </div>
 
-      {/* 2. Quote + Stats — proportional 60/40 */}
-      <div className="mb-5 grid grid-cols-1 gap-3.5 lg:grid-cols-[minmax(0,1.6fr)_minmax(260px,1fr)]">
-        <QuotePanel
-          quote={quote}
-          source={source}
-          loading={quoteLoading}
-          onRefresh={refreshQuote}
-        />
+      {/* Summary counts */}
+      <div>
         <StatsPanel
           todayCount={todayEvents.length}
           todayHint={
@@ -513,13 +450,12 @@ export function Home() {
               ? `Next: ${upcomingEvents[0].title}`
               : "All clear"
           }
-          totalNotes={totalNotes}
-          journalCount={journals.length}
         />
       </div>
 
       {/* 3. Schedule — two equal cards */}
-      <div className="mb-3.5 grid grid-cols-1 gap-3.5 lg:grid-cols-2">
+      <div className="home-dashboard-grid">
+      <div className="home-schedule-grid">
         <SectionCard
           title="Today's schedule"
           href="#/calendar"
@@ -545,7 +481,7 @@ export function Home() {
         >
           <ul className="space-y-0.5">
             {upcomingEvents.map((e) => {
-              const color = e.color || "#6C63FF";
+              const color = e.color || "var(--ink)";
               return (
                 <li
                   key={e.id}
@@ -555,7 +491,6 @@ export function Home() {
                     className="mt-1.5 h-2 w-2 shrink-0 rounded-full"
                     style={{
                       backgroundColor: color,
-                      boxShadow: `0 0 0 3px ${color}22`,
                     }}
                   />
                   <div className="min-w-0 flex-1">
@@ -577,7 +512,7 @@ export function Home() {
       </div>
 
       {/* 4. Recent notes — full width */}
-      <div className="mb-3.5">
+      <div className="home-recent-area">
         <SectionCard
           title="Recent notes"
           href="#/journal"
@@ -592,22 +527,15 @@ export function Home() {
                 key={note.id}
                 className="group -mx-2 flex items-center justify-between gap-3 rounded-lg px-2 py-2.5 transition-colors hover:bg-surface-hover/50"
               >
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-[13.5px] text-ink">
-                    {note.title}
-                  </p>
-                  {note.content && (
-                    <p className="mt-0.5 line-clamp-1 text-[11.5px] text-muted">
-                      {note.content}
-                    </p>
-                  )}
-                </div>
-                <span className="shrink-0 whitespace-nowrap text-[10.5px] font-medium uppercase tracking-wide text-muted">
-                  {new Date(note.updated_at).toLocaleDateString("en-US", {
-                    month: "short",
-                    day: "numeric",
-                  })}
-                </span>
+                <a href="#/journal" className="home-note-link">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[13.5px] text-ink">{note.title}</p>
+                    {note.content && <p className="mt-0.5 line-clamp-1 text-[11.5px] text-muted">{note.content}</p>}
+                  </div>
+                  <span className="shrink-0 whitespace-nowrap text-[10.5px] font-medium uppercase tracking-wide text-muted">
+                    {new Date(note.updated_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+                  </span>
+                </a>
               </li>
             ))}
           </ul>
@@ -615,13 +543,13 @@ export function Home() {
       </div>
 
       {/* 5. Quick actions — two across */}
-      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+      {SHOW_TASKS_SHORTCUT && <div className="home-actions">
         <a
           href="#/chat"
-          className="group flex items-center justify-between rounded-2xl border border-line bg-surface/60 p-4 backdrop-blur-sm transition-all hover:border-accent/40 hover:bg-surface-hover/40"
+          className="group flex items-center justify-between rounded-lg border border-line bg-surface p-3 transition-colors hover:border-border-strong hover:bg-surface-hover"
         >
           <div className="flex items-center gap-3">
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent-soft text-accent transition-transform group-hover:scale-105">
+            <span className="flex h-8 w-8 items-center justify-center rounded-md bg-surface-hover text-muted">
               <MessageCircle size={17} />
             </span>
             <div>
@@ -637,12 +565,12 @@ export function Home() {
           />
         </a>
 
-        <a
+        {SHOW_TASKS_SHORTCUT && <a
           href="#/calendar"
-          className="group flex items-center justify-between rounded-2xl border border-line bg-surface/60 p-4 backdrop-blur-sm transition-all hover:border-accent/40 hover:bg-surface-hover/40"
+          className="group flex items-center justify-between rounded-lg border border-line bg-surface p-3 transition-colors hover:border-border-strong hover:bg-surface-hover"
         >
           <div className="flex items-center gap-3">
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-surface-hover text-muted transition-transform group-hover:scale-105 group-hover:bg-accent-soft group-hover:text-accent">
+            <span className="flex h-8 w-8 items-center justify-center rounded-md bg-surface-hover text-muted">
               <CheckSquare size={17} />
             </span>
             <div>
@@ -656,7 +584,16 @@ export function Home() {
             size={16}
             className="text-muted transition-all group-hover:translate-x-0.5 group-hover:text-accent"
           />
-        </a>
+        </a>}
+      </div>}
+      {quote && <div className="home-quote">
+        <QuotePanel
+          quote={quote}
+          source={source}
+          loading={quoteLoading}
+          onRefresh={refreshQuote}
+        />
+      </div>}
       </div>
     </div>
   );

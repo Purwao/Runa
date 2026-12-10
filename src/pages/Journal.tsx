@@ -9,12 +9,11 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Journal as JournalType, Note } from "../types/journal";
 import {
   filterNotes,
   formatLongDate,
-  formatShortDate,
   getChecklistProgress,
   getNotePreview,
 } from "../helpers/journal";
@@ -23,9 +22,9 @@ import {
 // CUSTOM HOOKS
 // ============================================================
 
-function useRunaAPI() {
+function useRunaAPI(): Window["RunaAPI"] | null {
   if (typeof window === "undefined") return null;
-  const api = (window as any).RunaAPI;
+  const api = window.RunaAPI;
   if (!api) {
     console.warn("RunaAPI not available");
     return null;
@@ -96,8 +95,6 @@ function useNotes(selectedJournalId: number | null) {
 // HELPER FUNCTIONS
 // ============================================================
 
-const confirmAction = (message: string) => window.confirm(message);
-
 // ============================================================
 // SUB-COMPONENTS
 // ============================================================
@@ -109,6 +106,7 @@ function NoteList({
   searchQuery,
   onSearchChange,
   journalTitle,
+  journalId,
   onNewNote,
   isLoading = false,
 }: {
@@ -118,14 +116,58 @@ function NoteList({
   searchQuery: string;
   onSearchChange: (query: string) => void;
   journalTitle: string;
+  journalId: number | null;
   onNewNote: () => void;
   isLoading?: boolean;
 }) {
+  const [sortMode, setSortMode] = useState<"recent" | "title" | "manual">("recent");
+  const [manualOrder, setManualOrder] = useState<number[]>([]);
+  const [draggedNoteId, setDraggedNoteId] = useState<number | null>(null);
+  useEffect(() => {
+    if (!journalId) return;
+    try {
+      const saved = localStorage.getItem(`runa:journal-note-order:${journalId}`);
+      setManualOrder(saved ? JSON.parse(saved) : []);
+    } catch {
+      setManualOrder([]);
+    }
+  }, [journalId]);
+
   const filteredNotes = useMemo(() => {
-    return filterNotes(notes, searchQuery).sort((a, b) =>
-      b.updated_at.localeCompare(a.updated_at),
-    );
-  }, [notes, searchQuery]);
+    const matchingNotes = filterNotes(notes, searchQuery);
+    return matchingNotes.sort((a, b) => {
+      if (sortMode === "title") return a.title.localeCompare(b.title);
+      if (sortMode === "manual") {
+        const aIndex = manualOrder.indexOf(a.id);
+        const bIndex = manualOrder.indexOf(b.id);
+        if (aIndex !== -1 || bIndex !== -1) {
+          return (aIndex === -1 ? Number.MAX_SAFE_INTEGER : aIndex) -
+            (bIndex === -1 ? Number.MAX_SAFE_INTEGER : bIndex);
+        }
+        return a.created_at.localeCompare(b.created_at) || a.id - b.id;
+      }
+      return b.updated_at.localeCompare(a.updated_at);
+    });
+  }, [notes, searchQuery, sortMode, manualOrder]);
+
+  const moveNote = (targetId: number) => {
+    if (draggedNoteId === null || draggedNoteId === targetId || !journalId) return;
+    const ordered = [...notes].sort((a, b) => {
+      const ai = manualOrder.indexOf(a.id);
+      const bi = manualOrder.indexOf(b.id);
+      return (ai < 0 ? Number.MAX_SAFE_INTEGER : ai) - (bi < 0 ? Number.MAX_SAFE_INTEGER : bi);
+    });
+    const from = ordered.findIndex((note) => note.id === draggedNoteId);
+    const to = ordered.findIndex((note) => note.id === targetId);
+    if (from < 0 || to < 0) return;
+    const [moved] = ordered.splice(from, 1);
+    ordered.splice(to, 0, moved);
+    const nextOrder = ordered.map((note) => note.id);
+    setManualOrder(nextOrder);
+    localStorage.setItem(`runa:journal-note-order:${journalId}`, JSON.stringify(nextOrder));
+    setSortMode("manual");
+    setDraggedNoteId(null);
+  };
 
   return (
     <div className="flex min-h-[600px] flex-col rounded-xl border border-line bg-surface">
@@ -133,6 +175,22 @@ function NoteList({
         <div className="mb-3">
           <h2 className="text-[16px] font-medium text-ink">{journalTitle}</h2>
         </div>
+        <label className="mb-2 flex items-center justify-between gap-2 text-[11px] text-muted">
+          Organize by
+          <select
+            value={sortMode}
+            onChange={(event) => setSortMode(event.target.value as typeof sortMode)}
+            className="rounded-md border border-line bg-background px-2 py-1.5 text-[11px] text-ink outline-none focus:border-accent"
+            aria-label="Organize notes"
+          >
+            <option value="recent">Recently updated</option>
+            <option value="title">Title</option>
+            <option value="manual">Custom order</option>
+          </select>
+        </label>
+        {sortMode === "manual" && (
+          <p className="mb-2 text-[10px] text-muted">Drag notes to set their order.</p>
+        )}
         <div className="relative">
           <Search
             size={14}
@@ -176,10 +234,17 @@ function NoteList({
             return (
               <button
                 key={note.id}
+                draggable={sortMode === "manual"}
+                onDragStart={() => setDraggedNoteId(note.id)}
+                onDragOver={(event) => event.preventDefault()}
+                onDrop={() => moveNote(note.id)}
+                onDragEnd={() => setDraggedNoteId(null)}
                 onClick={() => onSelect(note.id)}
                 className={`
                   mb-1 w-full rounded-lg p-3 text-left transition-colors
                   ${isSelected ? "bg-accent-soft" : "hover:bg-surface-hover"}
+                  ${sortMode === "manual" ? "cursor-grab active:cursor-grabbing" : ""}
+                  ${draggedNoteId === note.id ? "opacity-40" : ""}
                 `}
               >
                 <div className="flex items-start gap-2.5">
@@ -226,7 +291,6 @@ function NoteList({
 
 function ChecklistSection({
   note,
-  onUpdateNote,
   onToggleItem,
   onUpdateItem,
   onDeleteItem,
@@ -236,10 +300,6 @@ function ChecklistSection({
   onCreateChecklist,
 }: {
   note: Note;
-  onUpdateNote: (
-    id: number,
-    changes: { title?: string; content?: string },
-  ) => void;
   onToggleItem: (noteId: number, itemId: number) => void;
   onUpdateItem: (noteId: number, itemId: number, text: string) => void;
   onDeleteItem: (noteId: number, itemId: number) => void;
@@ -248,6 +308,35 @@ function ChecklistSection({
   onUpdateChecklistTitle: (noteId: number, title: string) => void;
   onCreateChecklist: (noteId: number) => void;
 }) {
+  const initialChecklistId = note.checklist?.id ?? null;
+  const previousChecklistId = useRef(initialChecklistId);
+  const previousItemIds = useRef(note.checklist?.items.map((item) => item.id) ?? []);
+  const [animatedItemId, setAnimatedItemId] = useState<number | null>(null);
+
+  useEffect(() => {
+    const checklist = note.checklist;
+    if (!checklist) {
+      previousChecklistId.current = null;
+      previousItemIds.current = [];
+      return;
+    }
+    const currentIds = checklist.items.map((item) => item.id);
+    if (previousChecklistId.current !== checklist.id) {
+      previousChecklistId.current = checklist.id;
+      previousItemIds.current = currentIds;
+      return;
+    }
+    const addedItem = checklist.items.find((item) => !previousItemIds.current.includes(item.id));
+    previousItemIds.current = currentIds;
+    if (addedItem) setAnimatedItemId(addedItem.id);
+  }, [note.checklist]);
+
+  useEffect(() => {
+    if (animatedItemId === null) return;
+    const timeout = window.setTimeout(() => setAnimatedItemId(null), 420);
+    return () => window.clearTimeout(timeout);
+  }, [animatedItemId]);
+
   if (!note.checklist) {
     return (
       <button
@@ -263,7 +352,7 @@ function ChecklistSection({
   const progress = getChecklistProgress(note.checklist);
 
   return (
-    <div className="mt-5 rounded-xl border border-line bg-background p-4">
+    <div className="journal-checklist-card">
       <div className="mb-4">
         <div className="flex items-center gap-2">
           <input
@@ -300,7 +389,7 @@ function ChecklistSection({
         {note.checklist.items.map((item) => (
           <div
             key={item.id}
-            className="group flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-surface-hover"
+            className={`group checklist-item-row flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-surface-hover ${animatedItemId === item.id ? "is-entering" : ""}`}
           >
             <button
               onClick={() => onToggleItem(note.id, item.id)}
@@ -309,7 +398,7 @@ function ChecklistSection({
                 ${item.completed ? "border-accent bg-accent text-white" : "border-line hover:border-accent"}
               `}
             >
-              {item.completed && <Check size={12} />}
+              {Boolean(item.completed) && <Check size={12} />}
             </button>
             <input
               value={item.text}
@@ -368,7 +457,6 @@ function NoteEditor({
   onUpdateChecklistTitle: (noteId: number, title: string) => void;
   onCreateChecklist: (noteId: number) => void;
 }) {
-  const [isEditing, setIsEditing] = useState(false);
   const [localTitle, setLocalTitle] = useState("");
   const [localContent, setLocalContent] = useState("");
 
@@ -377,8 +465,6 @@ function NoteEditor({
     if (note) {
       setLocalTitle(note.title);
       setLocalContent(note.content);
-      // Auto-focus on the title when note is selected
-      setIsEditing(true);
     }
   }, [note]);
 
@@ -424,9 +510,9 @@ function NoteEditor({
 
   return (
     <>
-      <div className="flex items-start justify-between border-b border-line p-5">
+      <div className="journal-note-header">
         <div className="min-w-0 flex-1 ">
-          <p className="mb-2 text-[11px] text-muted">{journal?.title}</p>
+          <p className="journal-note-breadcrumb">{journal?.title}</p>
           <div className="relative">
             <input
               value={localTitle}
@@ -434,43 +520,40 @@ function NoteEditor({
               onBlur={handleTitleBlur}
               onKeyDown={handleTitleKeyDown}
               placeholder="Untitled"
-              className="w-full bg-transparent font-serif text-[23px] font-normal text-ink outline-none placeholder:text-muted/40"
-              autoFocus={isEditing}
+              className="journal-note-title"
               onClick={(e) => e.currentTarget.select()}
             />
-            <div className="pointer-events-none absolute bottom-0 left-0 right-0 h-px bg-gradient-to-r from-accent/30 to-transparent opacity-0 transition-opacity duration-200 group-focus-within:opacity-100" />
+            <div className="pointer-events-none absolute bottom-0 left-0 right-0 h-px bg-accent/40 opacity-0 transition-opacity duration-150 group-focus-within:opacity-100" />
           </div>
-          <p className="mt-1 text-[11px] text-muted">
+          <p className="journal-note-date">
             Last updated on {formatLongDate(note.updated_at)}
           </p>
         </div>
         <button
-          className="ml-4 rounded-lg p-2 text-muted transition-colors hover:bg-surface-hover hover:text-red-400"
+          className="journal-note-delete"
           onClick={() => onDeleteNote(note.id)}
         >
           <Trash2 size={15} />
         </button>
       </div>
 
-      <div className="p-6">
-        <div className="relative">
+      <div className="journal-editor-body">
+        <div className="journal-writing-field">
+          <label className="journal-field-label" htmlFor="journal-note-content">As I've Written...</label>
+          <p className="journal-field-hint">Click here to write. Your changes save when you leave the field.</p>
           <textarea
+            id="journal-note-content"
             value={localContent}
             onChange={(e) => setLocalContent(e.target.value)}
             onBlur={handleContentBlur}
             placeholder="Start writing..."
-            className="min-h-[160px] w-full resize-none bg-transparent text-[14px] custom-scrollbar leading-7 text-ink outline-none placeholder:text-muted/40"
+            aria-label="Journal entry"
+            className="journal-writing-textarea custom-scrollbar"
           />
-          {!localContent && (
-            <div className="pointer-events-none absolute inset-0 flex items-start justify-start text-muted/40 text-[14px] leading-7">
-              Start writing...
-            </div>
-          )}
         </div>
 
         <ChecklistSection
           note={note}
-          onUpdateNote={onUpdateNote}
           onToggleItem={onToggleItem}
           onUpdateItem={onUpdateItem}
           onDeleteItem={onDeleteItem}
@@ -582,8 +665,8 @@ function Modal({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30">
-      <div className="w-[420px] rounded-xl border border-line bg-surface p-5 shadow-xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
+      <div className="w-[420px] rounded-lg border border-border-strong bg-surface p-5">
         <h2 className="text-[17px] font-medium text-ink">{title}</h2>
         <p className="mt-1 text-[12px] text-muted">{subtitle}</p>
         {children}
@@ -628,8 +711,8 @@ function ConfirmModal({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-sm">
-      <div className="w-[400px] rounded-xl border border-line bg-surface p-6 shadow-xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
+      <div className="w-[400px] rounded-lg border border-border-strong bg-surface p-5">
         <h2 className="text-[17px] font-medium text-ink">{title}</h2>
         <p className="mt-2 text-[13px] text-muted leading-relaxed">{message}</p>
         <div className="mt-6 flex justify-end gap-2">
@@ -846,14 +929,15 @@ export function Journal() {
   const handleDeleteChecklist = async (noteId: number) => {
     const note = notes.find((n) => n.id === noteId);
     if (!note?.checklist) return;
+    const checklist = note.checklist;
 
     showConfirmation(
       "Delete Checklist?",
-      `This will permanently delete the checklist "${note.checklist.title}" and all its items. This action cannot be undone.`,
+      `This will permanently delete the checklist "${checklist.title}" and all its items. This action cannot be undone.`,
       async () => {
         if (!api) return;
         try {
-          await api.journal.deleteChecklist(note.checklist.id);
+          await api.journal.deleteChecklist(checklist.id);
           setNotes((prev) =>
             prev.map((n) => (n.id === noteId ? { ...n, checklist: null } : n)),
           );
@@ -1050,9 +1134,9 @@ export function Journal() {
   }
 
   return (
-    <div>
+    <div className="journal-page">
       {/* Header */}
-      <div className="mb-6 flex items-center justify-between">
+      <div className="journal-page-header">
         <div>
           <h1 className="font-serif text-[26px] font-normal text-ink">
             Journal
@@ -1061,7 +1145,7 @@ export function Journal() {
             A place for your thoughts, memories, and notes.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="journal-page-actions">
           <button
             className="flex items-center gap-1.5 rounded-lg border border-line px-3 py-2 text-sm text-muted transition-colors hover:bg-surface-hover"
             onClick={() => setShowNewJournal(true)}
@@ -1079,7 +1163,7 @@ export function Journal() {
       </div>
 
       {/* Three Column Layout */}
-      <div className="grid grid-cols-[220px_320px_1fr] gap-4">
+      <div className="journal-layout">
         <JournalList
           journals={journals}
           selectedId={selectedJournalId}
@@ -1094,10 +1178,11 @@ export function Journal() {
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
           journalTitle={selectedJournal?.title ?? "Journal"}
+          journalId={selectedJournalId}
           onNewNote={() => setShowNewNote(true)}
         />
 
-        <div className="min-h-[600px] rounded-xl border border-line bg-surface">
+        <div className="journal-editor-panel">
           <NoteEditor
             note={selectedNote}
             journal={selectedJournal}

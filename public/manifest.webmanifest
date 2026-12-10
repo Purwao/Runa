@@ -1,0 +1,26 @@
+{
+  "id": "./",
+  "name": "Runa",
+  "short_name": "Runa",
+  "description": "Your notes, tasks, calendar, and conversations in one place.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f2f2f3",
+  "theme_color": "#f2f2f3",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "./runa-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./runa-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
