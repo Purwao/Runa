@@ -6,6 +6,7 @@ import { Calendar } from './pages/Calendar'
 import { Task } from './pages/Task'
 import { Chat } from './pages/Chat'
 import { Journal } from './pages/Journal'
+import { PeopleBoard } from './pages/PeopleBoard'
 
 
 export default function App() {
@@ -18,6 +19,7 @@ export default function App() {
           <Route path="/journal" element={<Journal />} />
           <Route path="/tasks" element={<Task />} />
           <Route path="/chat" element={<Chat />} />
+          <Route path="/people" element={<PeopleBoard />} />
           {/* <Route path="/settings" element={<Settings />} /> */}
         </Route>
       </Routes>

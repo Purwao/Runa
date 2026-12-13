@@ -8,7 +8,7 @@
     "dev": "concurrently \"vite\" \"wait-on http://localhost:5173 && electron .\"",
     "build": "vite build",
     "typecheck": "tsc --noEmit -p tsconfig.app.json",
-    "test": "node --test electron/ipc/calendarHandlers.test.js",
+    "test": "node --test electron/ipc/calendarHandlers.test.js src/utils/calendarDates.test.js",
     "electron": "electron ."
   },
   "dependencies": {

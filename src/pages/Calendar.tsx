@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import type { CSSProperties } from "react";
 import type { CalendarEvent, NewCalendarEvent } from "../types/calendar";
 import { AddEventModal } from "../components/Calendar/AddEventModal";
+import { normalizeStoredCalendarDate } from "../utils/calendarDates";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const displayTime = (value?: string | null) => value ? new Date(`2000-01-01T${value}`).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) : "";
@@ -40,7 +41,11 @@ export function Calendar() {
   async function loadEvents() {
     try {
       setLoading(true);
-      const data = await window.RunaAPI.calendar.getEvents();
+      const data = (await window.RunaAPI.calendar.getEvents()).map(event => ({
+        ...event,
+        start_date: normalizeStoredCalendarDate(event.start_date),
+        end_date: normalizeStoredCalendarDate(event.end_date),
+      }));
       console.log(data);
       setEvents(data);
     } catch (error) {

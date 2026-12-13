@@ -1,6 +1,7 @@
 // hooks/useCalendarIntegration.ts
 import { useState, useCallback } from 'react';
 import type { CalendarEvent, NewCalendarEvent } from '../types/calendar';
+import { normalizeStoredCalendarDate } from '../utils/calendarDates';
 
 export function useCalendarIntegration() {
   const [events, setEvents] = useState<CalendarEvent[]>([]);
@@ -9,7 +10,11 @@ export function useCalendarIntegration() {
   const loadEvents = useCallback(async () => {
     try {
       setLoading(true);
-      const data = await window.RunaAPI.calendar.getEvents();
+      const data = (await window.RunaAPI.calendar.getEvents()).map(event => ({
+        ...event,
+        start_date: normalizeStoredCalendarDate(event.start_date),
+        end_date: normalizeStoredCalendarDate(event.end_date),
+      }));
       setEvents(data);
       return data;
     } catch (error) {

@@ -22,7 +22,11 @@ let isProcessingQueue = false;
 let lastRequestTime = 0;
 const MIN_REQUEST_INTERVAL = 2000;
 // Keep requests from growing without bound as a conversation gets longer.
-const CHAT_HISTORY_MESSAGE_LIMIT = 15;
+const CHAT_HISTORY_MESSAGE_LIMIT = 5;
+
+function formatLocalDate(date: Date): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
 
 async function processQueue() {
   if (isProcessingQueue || requestQueue.length === 0) return;
@@ -98,8 +102,8 @@ function getWeekRange(date: Date, offset: number = 0) {
   end.setHours(23, 59, 59, 999);
   
   return {
-    start: start.toISOString().split('T')[0],
-    end: end.toISOString().split('T')[0]
+    start: formatLocalDate(start),
+    end: formatLocalDate(end)
   };
 }
 
@@ -115,8 +119,8 @@ function getMonthRange(date: Date, offset: number = 0) {
   end.setHours(23, 59, 59, 999);
   
   return {
-    start: start.toISOString().split('T')[0],
-    end: end.toISOString().split('T')[0]
+    start: formatLocalDate(start),
+    end: formatLocalDate(end)
   };
 }
 
@@ -130,21 +134,21 @@ function parseNaturalDate(dateStr: string): string | null {
   
   // Handle "today"
   if (lower === 'today' || lower === 'tod') {
-    return today.toISOString().split('T')[0];
+    return formatLocalDate(today);
   }
   
   // Handle "tomorrow"
   if (lower === 'tomorrow' || lower === 'tmr') {
     const tomorrow = new Date(today);
     tomorrow.setDate(tomorrow.getDate() + 1);
-    return tomorrow.toISOString().split('T')[0];
+    return formatLocalDate(tomorrow);
   }
   
   // Handle "yesterday"
   if (lower === 'yesterday') {
     const yesterday = new Date(today);
     yesterday.setDate(yesterday.getDate() - 1);
-    return yesterday.toISOString().split('T')[0];
+    return formatLocalDate(yesterday);
   }
   
   // FIXED: Handle month names
@@ -162,6 +166,24 @@ function parseNaturalDate(dateStr: string): string | null {
     'november': 10, 'nov': 10,
     'december': 11, 'dec': 11
   };
+
+  const dateFromParts = (year: number, month: number, day: number): string | null => {
+    const date = new Date(year, month, day);
+    return date.getFullYear() === year && date.getMonth() === month && date.getDate() === day
+      ? formatLocalDate(date)
+      : null;
+  };
+
+  // Normalize dates the model commonly returns, such as "December 19, 2026"
+  // and "19th of December", before an event reaches storage.
+  const monthFirstDate = lower.match(/^([a-z]+)\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?$/);
+  if (monthFirstDate && monthNames[monthFirstDate[1]] !== undefined) {
+    return dateFromParts(Number(monthFirstDate[3] || currentYear), monthNames[monthFirstDate[1]], Number(monthFirstDate[2]));
+  }
+  const dayFirstDate = lower.match(/^(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?([a-z]+)(?:,?\s+(\d{4}))?$/);
+  if (dayFirstDate && monthNames[dayFirstDate[2]] !== undefined) {
+    return dateFromParts(Number(dayFirstDate[3] || currentYear), monthNames[dayFirstDate[2]], Number(dayFirstDate[1]));
+  }
   
   // Handle "september", "september 2026", etc.
   const monthMatch = lower.match(/^([a-z]+)(?:\s+(\d{4}))?$/);
@@ -196,7 +218,7 @@ function parseNaturalDate(dateStr: string): string | null {
       const currentDay = date.getDay();
       const daysUntil = (dayIndex - currentDay + 7) % 7 || 7;
       date.setDate(date.getDate() + daysUntil);
-      return date.toISOString().split('T')[0];
+      return formatLocalDate(date);
     }
   }
   
@@ -210,7 +232,7 @@ function parseNaturalDate(dateStr: string): string | null {
       const currentDay = date.getDay();
       const daysUntil = (dayIndex - currentDay + 7) % 7;
       date.setDate(date.getDate() + daysUntil);
-      return date.toISOString().split('T')[0];
+      return formatLocalDate(date);
     }
   }
   
@@ -220,19 +242,20 @@ function parseNaturalDate(dateStr: string): string | null {
     const days = parseInt(inDaysMatch[1]);
     const date = new Date(today);
     date.setDate(date.getDate() + days);
-    return date.toISOString().split('T')[0];
+    return formatLocalDate(date);
   }
   
   // Check if it's already YYYY-MM-DD
   if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
-    return dateStr;
+    const [year, month, day] = dateStr.split('-').map(Number);
+    return dateFromParts(year, month - 1, day);
   }
   
   // Handle MM/DD/YYYY or MM-DD-YYYY
   const usDateMatch = dateStr.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
   if (usDateMatch) {
     const [, month, day, year] = usDateMatch;
-    return `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
+    return dateFromParts(Number(year), Number(month) - 1, Number(day));
   }
   
   return null;
@@ -240,9 +263,11 @@ function parseNaturalDate(dateStr: string): string | null {
 
 function formatEvents(events: CalendarEvent[]): string {
   if (events.length === 0) return 'No events found.';
-  return events.map(e => 
-    `• ${e.title}${e.description ? ` - ${e.description}` : ''} (${e.start_date}${e.start_date !== e.end_date ? ` → ${e.end_date}` : ''})`
-  ).join('\n');
+  const displayDate = (value: string) => new Date(`${value}T00:00:00`).toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+  return events.map(e => {
+    const dates = e.start_date === e.end_date ? displayDate(e.start_date) : `${displayDate(e.start_date)} → ${displayDate(e.end_date)}`;
+    return `• ${e.title}${e.description ? ` - ${e.description}` : ''} (${dates}${e.start_time ? ` at ${e.start_time}${e.end_time ? `–${e.end_time}` : ''}` : ''})`;
+  }).join('\n');
 }
 
 function makeChatTitle(message: string): string {
@@ -399,7 +424,7 @@ export function Chat() {
                   e.start_date <= parsedDate && e.end_date >= parsedDate
                 );
                 
-                const displayDate = new Date(parsedDate).toLocaleDateString('en-US', {
+                const displayDate = new Date(`${parsedDate}T00:00:00`).toLocaleDateString('en-US', {
                   weekday: 'long',
                   year: 'numeric',
                   month: 'long',
@@ -448,27 +473,27 @@ export function Chat() {
           }
           
           // Parse start date
-          let startDate = actionData.start_date;
-          if (startDate) {
-            const parsed = parseNaturalDate(startDate);
-            if (parsed) startDate = parsed;
-          }
-          
-          if (!startDate) {
+          const rawStartDate = actionData.start_date;
+          const startDate = typeof rawStartDate === 'string'
+            ? parseNaturalDate(rawStartDate) || rawStartDate
+            : rawStartDate;
+          if (typeof startDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(startDate)) {
             return {
-              message: '\n\n📅 When should this event happen? Please specify a date.',
+              message: '',
               expression: 'Thinking' as RunaExpression
             };
           }
           
           // Parse end date (default to start date)
-          let endDate = actionData.end_date || startDate;
-          if (endDate) {
-            const parsed = parseNaturalDate(endDate);
-            if (parsed) endDate = parsed;
+          const rawEndDate = actionData.end_date || startDate;
+          const endDate = typeof rawEndDate === 'string'
+            ? parseNaturalDate(rawEndDate) || rawEndDate
+            : rawEndDate;
+          if (typeof endDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(endDate)) {
+            return { message: '', expression: 'Thinking' as RunaExpression };
           }
           
-          const newEvent = await calendarIntegration.addEvent({
+          await calendarIntegration.addEvent({
             title: actionData.title,
             description: actionData.description || '',
             start_date: startDate,
@@ -481,10 +506,8 @@ export function Chat() {
             source: 'runa'
           });
           
-          const displayTime = (value: string) => new Date(`2000-01-01T${value}`).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-          const dateDisplay = `${startDate === endDate ? startDate : `${startDate} to ${endDate}`}${newEvent.start_time ? ` at ${displayTime(newEvent.start_time)}${newEvent.end_time ? `–${displayTime(newEvent.end_time)}` : ''}` : ''}`;
           return {
-            message: `\n\n✅ I've added "${newEvent.title}" to your calendar for ${dateDisplay}.${newEvent.description ? `\n📝 Description: ${newEvent.description}` : ''}`,
+            message: '',
             expression: 'Happy' as RunaExpression
           };
         }
@@ -518,14 +541,21 @@ export function Chat() {
           }
 
           const event = matchingEvents[0];
-          const startDate = actionData.start_date
-            ? parseNaturalDate(actionData.start_date) || actionData.start_date
-            : event.start_date;
-          const endDate = actionData.end_date
-            ? parseNaturalDate(actionData.end_date) || actionData.end_date
+          const rawStartDate = actionData.start_date || event.start_date;
+          const startDate = typeof rawStartDate === 'string'
+            ? parseNaturalDate(rawStartDate) || rawStartDate
+            : rawStartDate;
+          const rawEndDate = actionData.end_date
+            ? actionData.end_date
             : actionData.start_date && event.end_date === event.start_date
               ? startDate
               : event.end_date;
+          const endDate = typeof rawEndDate === 'string'
+            ? parseNaturalDate(rawEndDate) || rawEndDate
+            : rawEndDate;
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate)) {
+            return { message: '', expression: 'Thinking' as RunaExpression };
+          }
           const updatedEvent = await window.RunaAPI.calendar.updateEvent(event.id, {
             title: typeof actionData.title === 'string' ? actionData.title : event.title,
             description: typeof actionData.description === 'string' ? actionData.description : event.description || '',
@@ -607,7 +637,7 @@ export function Chat() {
           for (let i = 1; i <= Math.min(days, 14); i++) {
             const date = new Date(today);
             date.setDate(date.getDate() + i);
-            const dateStr = date.toISOString().split('T')[0];
+            const dateStr = formatLocalDate(date);
             if (!busyDays.has(dateStr)) {
               freeDays.push(dateStr);
             }
@@ -637,7 +667,12 @@ export function Chat() {
     if (!taskApi) throw new Error('Tasks are unavailable');
     if (action === 'createTask') {
       if (!actionData?.title?.trim()) return { message: '\n\nWhat should I call the task?', expression: 'Thinking' as RunaExpression };
-      const task = await taskApi.create({ title: actionData.title, due_date: actionData.due_date || null, priority: actionData.priority || 'medium' });
+      const rawDueDate = actionData.due_date || null;
+      const dueDate = typeof rawDueDate === 'string'
+        ? parseNaturalDate(rawDueDate) || rawDueDate
+        : rawDueDate;
+      if (dueDate && !/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) return { message: '', expression: 'Thinking' as RunaExpression };
+      const task = await taskApi.create({ title: actionData.title, due_date: dueDate, priority: actionData.priority || 'medium' });
       const due = task.due_date ? ` · ${new Date(`${task.due_date}T00:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : '';
       return { message: `\n\n**${task.title}**${due} · ${task.priority} priority`, expression: 'Happy' as RunaExpression };
     }
@@ -838,7 +873,11 @@ export function Chat() {
     setIsLoading(true);
     setCurrentExpression("Thinking");
 
-    // ✅ NEW: Get ALL calendar events
+    const now = new Date();
+    const localDate = formatLocalDate(now);
+    const currentDateContext = `\n\nCURRENT LOCAL DATE AND TIME (authoritative):\nISO date: ${localDate}\nLocal time: ${now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })}`;
+
+    // Load all calendar events for the assistant context.
     let calendarContext = '';
     try {
       // Load ALL events
@@ -858,22 +897,12 @@ Total events: ${sortedEvents.length}
 Here are all events in the user's calendar (sorted by date):
 
 ${sortedEvents.map(e => {
-  const dateRange = e.start_date === e.end_date 
-    ? e.start_date 
-    : `${e.start_date} to ${e.end_date}`;
+  const dateRange = e.start_date === e.end_date ? e.start_date : `${e.start_date} to ${e.end_date}`;
   const timeRange = e.start_time
     ? `, ${e.start_time}${e.end_time ? `–${e.end_time}` : ''}`
     : '';
   return `- [ID: ${e.id}] ${e.title}${e.description ? `: ${e.description}` : ''} (${dateRange}${timeRange}) [Color: ${getCalendarColorName(e.color)}${e.color ? `, ${e.color}` : ''}]`;
 }).join('\n')}
-
-Current local date: ${new Date().toLocaleDateString('en-US', {
-  weekday: 'long', 
-  year: 'numeric', 
-  month: 'long', 
-  day: 'numeric' 
-})}
-Current local time: ${new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })}
 
 You have full access to this calendar data. Use it to answer questions about:
 - What events exist on specific dates
@@ -905,7 +934,7 @@ When the user asks about their schedule, analyze this data and respond naturally
     const conversationMessages = [
       {
         role: "system" as const,
-        content: buildChatbotSystemPrompt(calendarContext, taskContext),
+      content: buildChatbotSystemPrompt(`${currentDateContext}${calendarContext}`, taskContext),
       },
       ...messages.slice(-CHAT_HISTORY_MESSAGE_LIMIT).map((msg) => ({
         role: msg.role === "runa" ? ("assistant" as const) : ("user" as const),
@@ -939,7 +968,7 @@ When the user asks about their schedule, analyze this data and respond naturally
 
     try {
       parsedResponse = JSON.parse(responseText);
-      messageResponse = parsedResponse.messageResponse || "I'm sorry, I wasn't able to respond.";
+      messageResponse = typeof parsedResponse.messageResponse === 'string' ? parsedResponse.messageResponse : '';
       expression = parsedResponse.expression || "Neutral";
       action = parsedResponse.action || "none";
       actionData = parsedResponse.data || null;
@@ -963,29 +992,23 @@ When the user asks about their schedule, analyze this data and respond naturally
     }
 
     // Apply structured actions before confirming them in the dialogue.
-    if (action && action !== "none") {
-      console.log(`⚡ Executing action: ${action}`, actionData);
-      
+    const listedActions: Array<{ action: string; data: any }> = Array.isArray(parsedResponse?.actions)
+      ? parsedResponse.actions
+      : [];
+    const requestedActions = listedActions.length > 0
+      ? listedActions
+      : action && action !== 'none' ? [{ action, data: actionData }] : [];
+    for (const requested of requestedActions) {
+      if (!requested?.action || requested.action === 'none') continue;
+      console.log(`⚡ Executing action: ${requested.action}`, requested.data);
       try {
-        if (action === 'addEvent' || action === 'updateEvent' || action === 'deleteEvent') {
-          const result = await processCalendarAction(action, actionData);
-          if (result) {
-            messageResponse += result.message || '';
-            if (result.expression) {
-              expression = result.expression;
-            }
-          }
-        } else if (action === 'createTask' || action === 'completeTask') {
-          const result = await processTaskAction(action, actionData);
-          if (result) {
-            messageResponse += result.message || '';
-            expression = result.expression || expression;
-          }
+        if (['addEvent', 'updateEvent', 'deleteEvent'].includes(requested.action)) {
+          await processCalendarAction(requested.action, requested.data);
+        } else if (['createTask', 'completeTask'].includes(requested.action)) {
+          await processTaskAction(requested.action, requested.data);
         }
       } catch (error) {
         console.error('Failed to process assistant action:', error);
-        messageResponse += '\n\nI couldn’t complete that change. Please try again.';
-        expression = 'Frowns';
       }
     }
 

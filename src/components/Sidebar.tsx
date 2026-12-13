@@ -5,6 +5,7 @@ import {
   CheckSquare,
   BookOpen,
   CalendarDays,
+  Network,
 } from 'lucide-react'
 
 const links = [
@@ -14,6 +15,7 @@ const links = [
   { to: '/journal', label: 'Journal', icon: BookOpen },
   // { to: '/settings', label: 'Settings', icon: Settings },
   { to: '/calendar', label: 'Calendar', icon: CalendarDays },
+  { to: '/people', label: 'People', icon: Network },
 ]
 
 export function Sidebar() {
