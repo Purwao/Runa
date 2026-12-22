@@ -7,11 +7,11 @@ Runa is a React app that runs as a local Electron desktop app and as an installa
 1. Create a Supabase project.
 2. Run [`supabase/migrations/202612100001_initial_schema.sql`](supabase/migrations/202612100001_initial_schema.sql) in the project's SQL Editor.
 3. In Supabase Auth, set the Site URL to the deployed app URL and add that URL to the allowed redirect URLs. Enable email sign-up for your first account.
-4. Deploy the `chat-completion` Edge Function and set its server-side Groq secret:
+4. Deploy the `chat-completion` Edge Function and set its server-side Gemini and Groq secrets. Gemini handles chat by default; Groq takes over when Gemini quota or rate limits are exhausted. Optionally set `GEMINI_MODEL` and `GROQ_MODEL` to choose model names; defaults are `gemini-3.5-flash-lite` and `openai/gpt-oss-20b`.
 
    ```sh
    supabase link --project-ref YOUR_PROJECT_REF
-   supabase secrets set GROQ_API_KEY=YOUR_GROQ_KEY
+   supabase secrets set GEMINI_API_KEY=YOUR_GEMINI_KEY GROQ_API_KEY=YOUR_GROQ_KEY GEMINI_MODEL=gemini-3.5-flash-lite GROQ_MODEL=openai/gpt-oss-20b
    supabase functions deploy chat-completion
    ```
 
@@ -37,7 +37,7 @@ Once imported, use the same Runa account on the phone and desktop. If you run th
 npm install
 ```
 
-For the local desktop chat, set `GROQ_API_KEY` in `.env` (it stays in Electron's main process). Then run:
+For the local desktop chat, set `GEMINI_API_KEY`, `GROQ_API_KEY`, `GEMINI_MODEL`, and `GROQ_MODEL` in `.env` (keys stay in Electron's main process). Gemini is primary, with Groq used when Gemini quota is exhausted. Then run:
 
 ```sh
 npm run dev

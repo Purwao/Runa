@@ -946,7 +946,6 @@ When the user asks about their schedule, analyze this data and respond naturally
     // Use JSON mode
     const chatCompletion = await queueRequest(async () => {
       return await window.RunaAPI.ai.complete(conversationMessages, {
-        model: "openai/gpt-oss-20b",
         temperature: 0.6,
         max_tokens: 2048,
         top_p: 0.95,
@@ -957,7 +956,8 @@ When the user asks about their schedule, analyze this data and respond naturally
 
     const responseText = chatCompletion.choices[0]?.message?.content || "";
 
-    console.log("📝 Raw Groq response:", responseText);
+    const provider = chatCompletion.provider || "AI provider";
+    console.info(`[AI] Reply received from ${provider}.`);
 
     // Parse the response
     let parsedResponse: any;
@@ -1028,13 +1028,26 @@ When the user asks about their schedule, analyze this data and respond naturally
       setIsRateLimited(false);
     }
   } catch (error: any) {
-    console.error("❌ Groq error:", error);
+    const errorDetails = typeof error?.message === "string" ? error.message : "Unknown provider error";
+    const detectedProvider = error?.provider
+      || (/gemini|generativelanguage|google ai|models\/gemini/i.test(errorDetails) ? "Gemini" : /groq/i.test(errorDetails) ? "Groq" : "Unknown");
+    console.error("[AI] Chat request failed.", {
+      provider: detectedProvider,
+      status: error?.status,
+      message: errorDetails,
+    });
 
     let errorMessageText = "I'm sorry, something went wrong while I was trying to respond.";
     let expression: RunaExpression = "Frowns";
 
-    if (error.status === 429) {
-      errorMessageText = "I'm receiving too many requests right now. Please wait a moment and try again.";
+    if (errorDetails.startsWith("Groq fallback failed:")) {
+      errorMessageText = "Gemini reached its usage limit, and Groq could not provide the fallback response. Please check both providers and try again.";
+    } else if (errorDetails.startsWith("Gemini failed:")) {
+      errorMessageText = "Gemini couldn't generate a reply. Please try again later or check the Gemini API settings.";
+    } else if (errorDetails.startsWith("Groq failed:")) {
+      errorMessageText = "Groq couldn't generate a reply. Please check the Groq API settings and try again.";
+    } else if (error.status === 429) {
+      errorMessageText = `${detectedProvider} is receiving too many requests right now. Please wait a moment and try again.`;
       expression = "Thinking";
       setIsRateLimited(true);
 
@@ -1045,6 +1058,10 @@ When the user asks about their schedule, analyze this data and respond naturally
         setIsRateLimited(false);
         console.log("✅ Rate limit cooldown complete");
       }, 5000);
+    } else if (detectedProvider === "Gemini") {
+      errorMessageText = "Gemini couldn't generate a reply. Check the Gemini model setting and API key, then try again.";
+    } else if (detectedProvider === "Groq") {
+      errorMessageText = "Groq couldn't generate a reply. Check the Groq model setting and API key, then try again.";
     }
 
     setCurrentExpression(expression);
