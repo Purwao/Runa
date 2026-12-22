@@ -973,8 +973,8 @@ When the user asks about their schedule, analyze this data and respond naturally
       action = parsedResponse.action || "none";
       actionData = parsedResponse.data || null;
       console.log("✅ Successfully parsed JSON response");
-    } catch (parseError) {
-      console.error("Failed to parse JSON despite JSON mode:", parseError);
+    } catch {
+      console.info("[AI] Using the plain text or extracted JSON response fallback.");
 
       // Fallback: Try to extract JSON
       const extracted = extractJSON(responseText);
@@ -1130,20 +1130,20 @@ When the user asks about their schedule, analyze this data and respond naturally
 
         <div className="chat-header-actions">
         {SHOW_COMPANION && <button className={`chat-mode-button ${focusMode ? "is-active" : ""}`} onClick={() => setFocusMode((mode) => !mode)} title="Toggle companion"><BookOpenText size={14} />Companion</button>}
-        <button className="chat-mode-button" onClick={() => setSidebarOpen((open) => !open)} title="Toggle conversation history"><MessagesSquare size={14} />History</button>
         <button
-          className="chat-new-button-primary h-8 rounded-md px-3 text-[12px] transition-colors flex items-center gap-1.5"
+          className="chat-new-button-primary chat-new-chat-button"
           onClick={() => createNewChat()}
           disabled={isCreatingNewChat}
+          aria-label="New conversation"
+          title={isCreatingNewChat ? "Creating conversation" : "New conversation"}
         >
-          <Plus size={16} />
-          {isCreatingNewChat ? "Creating..." : "New conversation"}
+          <Plus size={18} />
         </button>
         </div>
       </div>
 
-      <div className="chat-body">
-        {sidebarOpen && <div className="chat-conversations custom-scrollbar">
+      <div className={`chat-body ${sidebarOpen ? "has-open-conversations" : ""}`}>
+        <div className={`chat-conversations custom-scrollbar ${sidebarOpen ? "is-open" : ""}`} aria-hidden={!sidebarOpen} inert={!sidebarOpen}>
           <label className="chat-search"><Search size={14} /><input aria-label="Search conversations" value={conversationSearch} onChange={(e) => setConversationSearch(e.target.value)} placeholder="Find a conversation" /></label>
           <div className="chat-conversation-groups">
             {filteredGroups.length > 0 ? (
@@ -1207,7 +1207,7 @@ When the user asks about their schedule, analyze this data and respond naturally
               </div>
             )}
           </div>
-        </div>}
+        </div>
 
         <div className="chat-dialogue-column">
           {selectedChat ? (
@@ -1301,7 +1301,7 @@ When the user asks about their schedule, analyze this data and respond naturally
                     value={input}
                     onChange={(e) => setInput(e.target.value)}
                     onKeyDown={handleKeyDown}
-                    disabled={isLoading || isCreatingNewChat || isRateLimited}
+                    disabled={isCreatingNewChat || isRateLimited}
                     placeholder={
                       isRateLimited
                         ? "Rate limited. Please wait..."
@@ -1313,6 +1313,7 @@ When the user asks about their schedule, analyze this data and respond naturally
                     aria-label="Message Runa"
                   />
                   <button
+                    onPointerDown={(event) => event.preventDefault()}
                     onClick={sendMessage}
                     disabled={
                       !input.trim() ||
